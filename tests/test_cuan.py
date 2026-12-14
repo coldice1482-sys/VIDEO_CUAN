@@ -719,3 +719,21 @@ def test_gemini_chunk_retries_on_bad_json(monkeypatch, tmp_path, no_wait):
         audio, config.Settings(), duration_s=5, call=lambda d: next(replies)
     )
     assert [w.text for w in t.words] == ["ya"]
+
+
+def test_heartbeat_logs_while_waiting(monkeypatch, caplog):
+    import time
+
+    from autoclip import retry
+
+    monkeypatch.setattr(retry, "HEARTBEAT_S", 0.05)
+    with caplog.at_level("WARNING"), retry.heartbeat("Gemini uji"):
+        time.sleep(0.2)
+    assert "masih menunggu" in caplog.text
+
+
+def test_timeout_errors_are_transient():
+    import httpx
+    from autoclip.retry import is_transient
+
+    assert is_transient(httpx.ReadTimeout("read timed out"))

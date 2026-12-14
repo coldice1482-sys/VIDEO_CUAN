@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from collections.abc import Callable
 from typing import TypeVar
@@ -41,6 +42,9 @@ _PERMANENT_CODES = {400, 401, 403, 404}
 #: Replaced in tests so they don't wait.
 sleep: Callable[[float], None] = time.sleep
 
+#: While a request is still running, say so this often, so a slow call is never silent.
+HEARTBEAT_S = 30.0
+
 
 def _status_code(exc: BaseException) -> int | None:
     for attr in ("code", "status_code"):
@@ -58,6 +62,8 @@ def is_transient(exc: BaseException) -> bool:
     if code in _PERMANENT_CODES:
         return False
     if code in _TRANSIENT_CODES:
+        return True
+    if "timeout" in type(exc).__name__.lower():  # httpx.ReadTimeout and friends
         return True
     text = str(exc)
     head = text[:12]
@@ -87,7 +93,8 @@ def call_with_retry(
     """Call ``fn``; on a transient error wait and try again, up to ``attempts`` times."""
     for attempt in range(1, attempts + 1):
         try:
-            return fn()
+            with heartbeat(label, attempt, attempts):
+                return fn()
         except Exception as exc:
             if attempt == attempts or not is_transient(exc):
                 raise
@@ -104,6 +111,37 @@ def call_with_retry(
                 on_retry(attempt, wait, exc)
             sleep(wait)
     raise AssertionError("unreachable")  # pragma: no cover
+
+
+class heartbeat:
+    """Context manager that logs "still waiting" every :data:`HEARTBEAT_S` seconds."""
+
+    def __init__(self, label: str, attempt: int = 1, attempts: int = 1) -> None:
+        self.label = label
+        self.attempt = attempt
+        self.attempts = attempts
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def _run(self) -> None:
+        started = time.monotonic()
+        while not self._stop.wait(HEARTBEAT_S):
+            log.warning(
+                "%s: masih menunggu jawaban (%.0f detik, percobaan %d/%d)...",
+                self.label,
+                time.monotonic() - started,
+                self.attempt,
+                self.attempts,
+            )
+
+    def __enter__(self) -> heartbeat:
+        if HEARTBEAT_S > 0:
+            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
 
 
 def call_with_fallback(

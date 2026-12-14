@@ -13,6 +13,9 @@ log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = GEMINI_DEFAULT_MODEL
 
+#: Per-request limit for one highlight window; a timeout is retried like a 503.
+LLM_TIMEOUT_S = 180
+
 SUGGESTED_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-3.6-flash",
@@ -49,7 +52,12 @@ class GeminiProvider(LLMProvider):
                 provider=self.name,
                 hint="Add one with `autoclip config set-secret gemini`.",
             )
-        return genai.Client(api_key=self.api_key)
+        from google.genai import types
+
+        # Without a timeout a stalled connection waits forever and the job looks frozen.
+        return genai.Client(
+            api_key=self.api_key, http_options=types.HttpOptions(timeout=LLM_TIMEOUT_S * 1000)
+        )
 
     async def _complete(self, system: str, user: str, config: DetectionConfig) -> str:
         from google.genai import types

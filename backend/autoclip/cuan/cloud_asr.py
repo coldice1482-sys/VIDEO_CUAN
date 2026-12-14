@@ -75,6 +75,9 @@ GEMINI_SCHEMA = {
     "required": ["segments"],
 }
 
+#: Per-request limit for one audio chunk; a timeout is retried like a 503.
+ASR_TIMEOUT_S = 240
+
 #: Attempts per chunk when the reply is not valid JSON (network retries are separate).
 PARSE_ATTEMPTS = 3
 
@@ -258,22 +261,24 @@ def transcribe_gemini(
                 "atau `autoclip config set-secret gemini`."
             )
         from google import genai
+        from google.genai import types as genai_types
 
-        client = genai.Client(api_key=key)
+        # Without a timeout a stalled connection waits forever and the job looks frozen.
+        client = genai.Client(
+            api_key=key, http_options=genai_types.HttpOptions(timeout=ASR_TIMEOUT_S * 1000)
+        )
         gem = settings.provider("gemini")
         models = [gem.model or GEMINI_DEFAULT_MODEL, gem.fallback_model]
 
-        def send(data: bytes) -> str:
+        def send(data: bytes, label: str) -> str:
             return retry.call_with_fallback(
-                lambda model: lambda: _gemini_call(client, model, data),
-                models,
-                label="Gemini transkripsi",
+                lambda model: lambda: _gemini_call(client, model, data), models, label=label
             )
     else:
         injected = call
 
-        def send(data: bytes) -> str:
-            return retry.call_with_retry(lambda: injected(data), label="Gemini transkripsi")
+        def send(data: bytes, label: str) -> str:
+            return retry.call_with_retry(lambda: injected(data), label=label)
 
     transcript = Transcript(
         language=settings.whisper.language or "id", model="gemini", source="gemini"
@@ -301,12 +306,13 @@ def transcribe_gemini(
 
 
 def _transcribe_chunk(
-    send: Callable[[bytes], str], data: bytes, length: float, i: int, total: int
+    send: Callable[[bytes, str], str], data: bytes, length: float, i: int, total: int
 ) -> list[tuple[float, float, str]]:
     last_error: Exception | None = None
     for _attempt in range(PARSE_ATTEMPTS):  # extra tries only for malformed JSON
         try:
-            return clean_segments(parse_segments_reply(send(data)), length)
+            label = f"Gemini transkripsi bagian {i + 1}/{total}"
+            return clean_segments(parse_segments_reply(send(data, label)), length)
         except Exception as exc:
             last_error = exc
             log.warning("Gemini transcription chunk %d failed: %s", i, exc)

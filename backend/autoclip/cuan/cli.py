@@ -72,6 +72,11 @@ def mode(
     llm: str = typer.Option(
         "", "--llm", help="LLM untuk mode online: gemini (default) atau anthropic (Claude)."
     ),
+    model: str = typer.Option(
+        "",
+        "--model",
+        help="Ganti model untuk LLM online, mis. gemini-3.5-flash-lite atau claude-opus-5-5.",
+    ),
 ) -> None:
     """Lihat/ubah mode: offline (Ollama + Piper) atau online (Gemini/Claude + Google TTS)."""
     settings = config.load()
@@ -85,12 +90,20 @@ def mode(
             console.print("[red]Pilih gemini, anthropic, atau openai.[/red]")
             raise typer.Exit(2)
         settings.cuan.online_provider = llm  # type: ignore[assignment]
-    if value or llm:
+    if model:
+        model = model.strip().removeprefix("models/")
+        settings.provider(settings.cuan.online_provider).model = model
+    if value or llm or model:
         config.save(settings)
     c = settings.cuan
     llm = c.online_provider if c.mode == "online" else c.offline_provider
+    llm_model = settings.provider(llm).model or "default"
     tts = "Google Cloud TTS" if c.mode == "online" else "Piper"
-    console.print(f"Mode: [bold]{c.mode}[/bold] — LLM: {llm}, TTS: {tts}")
+    console.print(f"Mode: [bold]{c.mode}[/bold] — LLM: {llm} ({llm_model}), TTS: {tts}")
+    if c.online_provider == "gemini":
+        console.print(
+            f"[dim]Transkripsi Gemini juga memakai model {settings.provider('gemini').model}.[/dim]"
+        )
 
 
 @cuan_app.command()

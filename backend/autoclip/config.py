@@ -48,6 +48,14 @@ YOUTUBE_KEY = "youtube"
 #: Secret name for a dedicated Google Speech-to-Text key (falls back to google_tts).
 GOOGLE_STT_KEY = "google_stt"
 
+#: Default Gemini model. Google closed gemini-2.5-flash to new users in 2026 and
+#: points them at 3.5 Flash-Lite, which takes audio input and is the cheapest tier.
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+#: Earlier defaults that new Google accounts can no longer call. A config that
+#: still names one (saved before the change) is moved to the new default.
+RETIRED_GEMINI_DEFAULTS: frozenset[str] = frozenset({"gemini-2.5-flash", "gemini-2.0-flash"})
+
 #: Extra secrets that aren't tied to a provider.
 HF_TOKEN_KEY = "huggingface_token"
 
@@ -251,7 +259,7 @@ class Settings(BaseModel):
         default_factory=lambda: {
             "anthropic": ProviderSettings(model="claude-opus-5-5"),
             "openai": ProviderSettings(model="gpt-4o"),
-            "gemini": ProviderSettings(model="gemini-2.5-flash"),
+            "gemini": ProviderSettings(model=GEMINI_DEFAULT_MODEL),
             "ollama": ProviderSettings(model="", base_url="http://localhost:11434"),
         }
     )
@@ -291,6 +299,10 @@ def load() -> Settings:
     fallback = raw.pop("_fallback_secrets", {}) or {}
     settings = Settings.model_validate(raw)
     settings._fallback_secrets = fallback
+    gemini = settings.providers.get("gemini")
+    if gemini is not None and gemini.model in RETIRED_GEMINI_DEFAULTS:
+        log.info("Gemini model %s is retired; using %s.", gemini.model, GEMINI_DEFAULT_MODEL)
+        gemini.model = GEMINI_DEFAULT_MODEL
     return settings
 
 

@@ -485,3 +485,59 @@ def test_set_secret_cli_rejects_garbage(monkeypatch, tmp_path):
     assert ok.exit_code == 0, ok.output
     assert stored["gemini"] == aq_key and "AQ.A…b1_-" in ok.output
     assert "Catatan" not in ok.output
+
+
+# --- Gemini model ------------------------------------------------------------
+
+
+def test_retired_gemini_default_is_upgraded(monkeypatch, tmp_path):
+    import json
+
+    monkeypatch.setenv("AUTOCLIP_HOME", str(tmp_path))
+    from autoclip import paths
+
+    paths.ensure_layout()
+    paths.config_path().write_text(
+        json.dumps({"providers": {"gemini": {"model": "gemini-2.5-flash"}}}), encoding="utf-8"
+    )
+    assert config.load().provider("gemini").model == config.GEMINI_DEFAULT_MODEL
+
+
+def test_mode_model_option_sets_online_model(monkeypatch, tmp_path):
+    from autoclip.cli import app
+    from typer.testing import CliRunner
+
+    monkeypatch.setenv("AUTOCLIP_HOME", str(tmp_path))
+    result = CliRunner().invoke(
+        app, ["cuan", "mode", "online", "--llm", "gemini", "--model", "models/gemini-3.8-flash"]
+    )
+    assert result.exit_code == 0, result.output
+    assert config.load().provider("gemini").model == "gemini-3.8-flash"
+    assert "gemini-3.8-flash" in result.output
+
+
+def test_gemini_404_gives_model_hint(tmp_path):
+    from autoclip.cuan import cloud_asr
+    from autoclip.pipeline.transcribe import TranscriptionError
+
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"")
+    calls = []
+
+    def call(data):
+        calls.append(1)
+        raise RuntimeError("404 NOT_FOUND. models/x is no longer available to new users")
+
+    settings = config.Settings()
+    original = cloud_asr.cut_chunk
+    def fake_cut(audio, start, length, out, codec):
+        out.write_bytes(b"x")
+        return out
+
+    cloud_asr.cut_chunk = fake_cut
+    try:
+        with pytest.raises(TranscriptionError, match="--model"):
+            cloud_asr.transcribe_gemini(audio, settings, duration_s=10, call=call)
+    finally:
+        cloud_asr.cut_chunk = original
+    assert len(calls) == 1

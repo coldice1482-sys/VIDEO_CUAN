@@ -26,7 +26,14 @@ from pathlib import Path
 
 import httpx
 
-from ..config import GOOGLE_STT_KEY, GOOGLE_TTS_KEY, SecretError, Settings, require_secret
+from ..config import (
+    GEMINI_DEFAULT_MODEL,
+    GOOGLE_STT_KEY,
+    GOOGLE_TTS_KEY,
+    SecretError,
+    Settings,
+    require_secret,
+)
 from ..pipeline import ffmpeg
 from ..pipeline.transcribe import TranscriptionError
 from ..pipeline.transcript import Segment, Transcript, Word
@@ -161,6 +168,11 @@ def _gemini_call(client, model: str, data: bytes) -> str:
     return getattr(response, "text", "") or ""
 
 
+def _is_model_missing(exc: Exception) -> bool:
+    text = str(exc)
+    return "404" in text and ("NOT_FOUND" in text or "no longer available" in text)
+
+
 def transcribe_gemini(
     audio: Path,
     settings: Settings,
@@ -185,7 +197,7 @@ def transcribe_gemini(
         from google import genai
 
         client = genai.Client(api_key=key)
-        model = settings.provider("gemini").model or "gemini-2.5-flash"
+        model = settings.provider("gemini").model or GEMINI_DEFAULT_MODEL
 
         def call(data: bytes) -> str:
             return _gemini_call(client, model, data)
@@ -212,9 +224,17 @@ def transcribe_gemini(
                 except Exception as exc:  # network, quota, malformed JSON
                     last_error = exc
                     log.warning("Gemini transcription chunk %d failed: %s", i, exc)
+                    if _is_model_missing(exc):
+                        break  # retrying the same model id cannot help
             if last_error is not None:
+                hint = ""
+                if _is_model_missing(last_error):
+                    hint = (
+                        "\nModel Gemini ini tidak tersedia untuk akunmu. Ganti modelnya: "
+                        f"`autoclip cuan mode online --llm gemini --model {GEMINI_DEFAULT_MODEL}`"
+                    )
                 raise TranscriptionError(
-                    f"Gemini gagal mentranskripsi bagian {i + 1}/{len(starts)}: {last_error}"
+                    f"Gemini gagal mentranskripsi bagian {i + 1}/{len(starts)}: {last_error}{hint}"
                 ) from last_error
             if on_progress:
                 on_progress((i + 1) / len(starts))

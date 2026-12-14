@@ -466,7 +466,7 @@ def config_test_secret(
         if key == "gemini":
             from google import genai
 
-            model = config.load().provider("gemini").model or "gemini-2.5-flash"
+            model = config.load().provider("gemini").model or config.GEMINI_DEFAULT_MODEL
             # Keep the client in a variable: it closes its connection when collected.
             client = genai.Client(api_key=value)
             client.models.get(model=model)

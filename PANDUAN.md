@@ -84,8 +84,9 @@ Opsi yang lebih aman adalah `autoclip config set-secret gemini` dan
 `autoclip config set-secret google_tts`, karena key-nya disimpan di Windows Credential Manager,
 bukan di file teks.
 
-Model Gemini default-nya `gemini-2.5-flash`. Kalau Google sudah memensiunkannya, ganti di
-`config.json` → `providers.gemini.model`. Suara default-nya `id-ID-Chirp3-HD-Achernar`. Untuk
+Model Gemini default-nya `gemini-3.5-flash-lite` (dipakai untuk LLM dan transkripsi; akun baru
+tidak bisa lagi memakai `gemini-2.5-flash`). Untuk ganti model, misalnya ke yang lebih pintar:
+`autoclip cuan mode online --llm gemini --model gemini-3.8-flash`. Suara default-nya `id-ID-Chirp3-HD-Achernar`. Untuk
 menghemat biaya, ganti menjadi `id-ID-Wavenet-A` di `cuan.google_voice`.
 
 **Mau pakai Claude, bukan Gemini?**

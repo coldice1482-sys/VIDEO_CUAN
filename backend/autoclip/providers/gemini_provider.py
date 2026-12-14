@@ -5,16 +5,17 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from ..config import GEMINI_DEFAULT_MODEL
 from .base import DetectionConfig, LLMProvider, ProviderError, ProviderStatus
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = GEMINI_DEFAULT_MODEL
 
 SUGGESTED_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-pro",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
 ]
 
 

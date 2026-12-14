@@ -18,7 +18,6 @@ import contextlib
 import json
 import logging
 import os
-import re
 import stat
 from pathlib import Path
 from typing import Any, Literal
@@ -55,7 +54,10 @@ HF_TOKEN_KEY = "huggingface_token"
 #: Secrets that are Google Cloud / AI Studio API keys ("AIza" + 35 characters).
 GOOGLE_API_KEYS: tuple[str, ...] = ("gemini", GOOGLE_TTS_KEY, GOOGLE_STT_KEY, YOUTUBE_KEY)
 
-_GOOGLE_KEY_RE = re.compile(r"^AIza[0-9A-Za-z_\-]{35}$")
+#: AI Studio issues "AQ." keys (53 chars) since 2026; older keys are "AIza" + 35.
+GOOGLE_KEY_PREFIXES: tuple[str, ...] = ("AQ.", "AIza")
+MIN_SECRET_LEN = 20
+MAX_SECRET_LEN = 300
 _PREFIXES = {"anthropic": "sk-ant-", "openai": "sk-", HF_TOKEN_KEY: "hf_"}
 _INVISIBLE = dict.fromkeys(map(ord, "\ufeff\u200b\u200c\u200d\u2060\u00a0"))
 
@@ -80,7 +82,13 @@ def mask_secret(value: str) -> str:
 
 
 def secret_problem(key: str, value: str) -> str | None:
-    """Return a human-readable reason why ``value`` can't be a valid ``key``, or None."""
+    """Return why ``value`` cannot possibly be a usable secret, or None.
+
+    Only hard failures: these values would crash an HTTP header or are clearly
+    not a key. Format hints that might be wrong (new key formats appear) go
+    through :func:`secret_warning` instead; the live API call in
+    ``config test-secret`` is the real check.
+    """
     if not value:
         return "kosong"
     bad = sorted({c for c in value if ord(c) > 127})
@@ -92,11 +100,29 @@ def secret_problem(key: str, value: str) -> str | None:
         )
     if any(c.isspace() for c in value):
         return "berisi spasi atau baris baru; tempel API key saja, satu baris"
-    if key in GOOGLE_API_KEYS and not _GOOGLE_KEY_RE.match(value):
+    if not MIN_SECRET_LEN <= len(value) <= MAX_SECRET_LEN:
         return (
-            f"bukan format API key Google (harus diawali 'AIza' dan panjang 39 karakter, "
-            f"yang tertempel {len(value)} karakter)"
+            f"panjangnya {len(value)} karakter, tidak wajar untuk API key "
+            f"(biasanya {MIN_SECRET_LEN} sampai {MAX_SECRET_LEN})"
         )
+    return None
+
+
+def secret_warning(key: str, value: str) -> str | None:
+    """Soft format hint for an unfamiliar-looking key. Never blocks storing it."""
+    if key == "gemini":
+        if value.startswith(GOOGLE_KEY_PREFIXES):
+            return None
+        return "format tidak dikenal (key Gemini biasanya diawali 'AQ.' atau 'AIza')"
+    if key in GOOGLE_API_KEYS:
+        if value.startswith("AQ."):
+            return (
+                "key 'AQ.' dari AI Studio biasanya hanya berlaku untuk Gemini API; "
+                f"untuk {key} pakai API key dari Google Cloud Console (diawali 'AIza')"
+            )
+        if not value.startswith("AIza"):
+            return "format tidak dikenal (API key Google Cloud biasanya diawali 'AIza')"
+        return None
     prefix = _PREFIXES.get(key)
     if prefix and not value.startswith(prefix):
         return f"API key {key} biasanya diawali '{prefix}'"
@@ -125,7 +151,7 @@ def require_secret(key: str, settings: Settings | None = None) -> str | None:
     if value is None:
         return None
     problem = secret_problem(key, value)
-    if problem and (key in GOOGLE_API_KEYS or any(ord(c) > 127 for c in value)):
+    if problem:
         raise SecretError(
             f"API key '{key}' rusak: {problem}. Tersimpan di: {secret_source(key) or '?'}. "
             f"Simpan ulang dengan `autoclip config set-secret {key}`, lalu cek dengan "

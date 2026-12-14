@@ -379,9 +379,6 @@ def config_set_secret(
         help="Provider (anthropic, openai, gemini), 'huggingface_token', 'google_tts', "
         "'google_stt', 'youtube'.",
     ),
-    force: bool = typer.Option(
-        False, "--force", help="Simpan walau formatnya tidak dikenali (tidak disarankan)."
-    ),
 ) -> None:
     """Store an API key or token. The value is prompted for, never passed as an argument.
 
@@ -404,17 +401,20 @@ def config_set_secret(
         raise typer.Exit(1)
 
     problem = config.secret_problem(key, value)
-    non_ascii = any(ord(c) > 127 for c in value)
-    if problem and (non_ascii or not force):
-        console.print(f"[red]Tidak disimpan:[/red] {problem}.")
+    if problem:
+        non_ascii = any(ord(c) > 127 for c in value)
         shown = f"{len(value)} karakter" if non_ascii else config.mask_secret(value)
+        console.print(f"[red]Tidak disimpan:[/red] {problem}.")
         console.print(f"Yang tertempel: {shown}")
         console.print(
             "Salin ulang API key dari halamannya (tombol copy), lalu jalankan perintah ini lagi."
         )
-        if not non_ascii:
-            console.print("[dim]Yakin formatnya benar? Tambahkan --force.[/dim]")
         raise typer.Exit(1)
+    warning = config.secret_warning(key, value)
+    if warning:
+        console.print(
+            f"[yellow]Catatan:[/yellow] {warning}. Tetap disimpan; cek dengan test-secret."
+        )
 
     paths.ensure_layout()
     secure = config.set_secret(key, value)
@@ -449,6 +449,9 @@ def config_test_secret(
     non_ascii = any(ord(c) > 127 for c in value)
     preview = f"{len(value)} karakter" if non_ascii else config.mask_secret(value)
     console.print(f"{key}: {preview} — dari {source}")
+    warning = None if non_ascii else config.secret_warning(key, value)
+    if warning:
+        console.print(f"[yellow]Catatan:[/yellow] {warning}.")
     problem = config.secret_problem(key, value)
     if problem:
         console.print(f"[red]Format bermasalah:[/red] {problem}.")

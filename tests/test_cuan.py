@@ -437,12 +437,22 @@ def test_clean_secret_strips_noise():
 
 
 def test_secret_problem_flags_bad_pastes():
+    aq_key = "AQ." + "Ab1_-" * 10
     assert config.secret_problem("gemini", GOOD_GOOGLE) is None
+    assert config.secret_problem("gemini", aq_key) is None
     assert "non-ASCII" in config.secret_problem("gemini", GOOD_GOOGLE + "à")
-    assert "39" in config.secret_problem("gemini", "x" * 180)
-    assert "spasi" in config.secret_problem("youtube", "AIza abc")
-    assert config.secret_problem("anthropic", "sk-ant-abc") is None
-    assert "sk-ant-" in config.secret_problem("anthropic", "abc")
+    assert "spasi" in config.secret_problem("youtube", "AIza abc" + "x" * 30)
+    assert "panjangnya" in config.secret_problem("gemini", "x" * 500)
+    assert config.secret_problem("anthropic", "sk-ant-" + "a" * 40) is None
+
+
+def test_secret_warning_is_soft():
+    aq_key = "AQ." + "Ab1_-" * 10
+    assert config.secret_warning("gemini", aq_key) is None
+    assert config.secret_warning("gemini", GOOD_GOOGLE) is None
+    assert "tidak dikenal" in config.secret_warning("gemini", "zz" * 20)
+    assert "Gemini" in config.secret_warning("google_tts", aq_key)
+    assert "sk-ant-" in config.secret_warning("anthropic", "abc" * 10)
 
 
 def test_mask_secret_hides_middle():
@@ -470,6 +480,8 @@ def test_set_secret_cli_rejects_garbage(monkeypatch, tmp_path):
     runner = CliRunner()
     bad = runner.invoke(app, ["config", "set-secret", "gemini"], input="halo à" * 30 + "\n")
     assert bad.exit_code == 1 and "Tidak disimpan" in bad.output and not stored
-    ok = runner.invoke(app, ["config", "set-secret", "gemini"], input=f" {GOOD_GOOGLE} \n")
+    aq_key = "AQ." + "Ab1_-" * 10
+    ok = runner.invoke(app, ["config", "set-secret", "gemini"], input=f" {aq_key} \n")
     assert ok.exit_code == 0, ok.output
-    assert stored["gemini"] == GOOD_GOOGLE and "AIza…BBBB" in ok.output
+    assert stored["gemini"] == aq_key and "AQ.A…b1_-" in ok.output
+    assert "Catatan" not in ok.output

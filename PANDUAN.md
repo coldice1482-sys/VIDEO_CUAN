@@ -214,7 +214,9 @@ ditekan dan bisa memakan beberapa menit. Biarkan halaman tetap terbuka sampai se
 
 ## 8. PC lemah atau transkripsi crash
 
-Kalau `autoclip clip` berhenti tanpa pesan di tahap transkripsi dan `echo $LASTEXITCODE` menunjukkan `-1073741819`, itu crash di dalam pustaka native (Whisper/onnxruntime), bukan bug di video kamu. Di PC dengan RAM 8 GB tanpa GPU NVIDIA, pakai transkripsi online:
+Transkripsi default-nya Whisper lokal (`autoclip cuan transcription auto` atau `local`). Waktu per katanya tepat, tanpa kuota, dan tidak bergantung pada server Google yang sedang sibuk. Crash `-1073741819` (0xC0000005) di PC dengan Visual C++ Runtime lama sudah diatasi otomatis. Kalau masih crash, perbarui runtime-nya: https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+Kalau Whisper tetap tidak bisa jalan di PC-mu, pakai transkripsi online:
 
 ```powershell
 autoclip cuan mode online --llm gemini

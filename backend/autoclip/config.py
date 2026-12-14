@@ -249,7 +249,7 @@ class CuanSettings(BaseModel):
     require_rights_record: bool = True
     #: Where speech is transcribed. "auto" = Gemini when online, local Whisper when
     #: offline. "gemini" / "google_stt" keep the heavy work off weak PCs.
-    transcription: Literal["auto", "local", "gemini", "google_stt"] = "auto"
+    transcription: Literal["auto", "local", "gemini", "google_stt"] = "auto"  # auto = local Whisper
     #: Volume of the original audio while narration plays (0..1).
     duck_volume: float = 0.18
 

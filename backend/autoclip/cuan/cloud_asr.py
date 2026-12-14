@@ -54,11 +54,65 @@ dalam DETIK sejak awal audio ini, dengan satu angka desimal. Abaikan musik tanpa
 Balas HANYA JSON: {"segments": [{"start": 0.0, "end": 3.2, "text": "..."}]}"""
 
 
+#: Structured output: Gemini must return exactly this shape, which stops most
+#: malformed JSON (unescaped quotes in the transcript text) at the source.
+GEMINI_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "segments": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "start": {"type": "NUMBER"},
+                    "end": {"type": "NUMBER"},
+                    "text": {"type": "STRING"},
+                },
+                "required": ["start", "end", "text"],
+            },
+        }
+    },
+    "required": ["segments"],
+}
+
+#: Attempts per chunk when the reply is not valid JSON (network retries are separate).
+PARSE_ATTEMPTS = 3
+
+_SEGMENT_RE = re.compile(
+    r'"start"\s*:\s*(-?[\d.]+)\s*,\s*"end"\s*:\s*(-?[\d.]+)\s*,\s*"text"\s*:\s*"(.*?)"\s*}',
+    re.S,
+)
+
+
 def backend_name(settings: Settings) -> str:
+    """``auto`` means local Whisper: exact word timing, no quota, no server load.
+
+    Gemini/Google STT are opt-in (``cuan transcription gemini``) for PCs where
+    Whisper cannot run.
+    """
     choice = settings.cuan.transcription
     if choice == "auto":
-        return "gemini" if settings.cuan.mode == "online" else "local"
+        return "local"
     return choice
+
+
+def parse_segments_reply(raw: str) -> list[dict]:
+    """Read the segments list from a Gemini reply, repairing broken JSON if needed."""
+    from ..providers.base import extract_json_object
+
+    try:
+        payload = extract_json_object(raw)
+        return payload.get("segments") or payload.get("clips") or []
+    except ValueError as first_error:
+        # Salvage complete segments from a reply with a stray quote or a cut-off end.
+        salvaged = [
+            {"start": float(a), "end": float(b), "text": t.replace('\\"', '"')}
+            for a, b, t in _SEGMENT_RE.findall(raw)
+        ]
+        if not salvaged:
+            raise first_error
+        log.warning("Gemini reply was not valid JSON; salvaged %d segment(s).", len(salvaged))
+        return salvaged
 
 
 # --------------------------------------------------------------------------
@@ -165,7 +219,9 @@ def _gemini_call(client, model: str, data: bytes) -> str:
         model=model,
         contents=[types.Part.from_bytes(data=data, mime_type="audio/ogg"), GEMINI_PROMPT],
         config=types.GenerateContentConfig(
-            response_mime_type="application/json", max_output_tokens=32768
+            response_mime_type="application/json",
+            response_schema=GEMINI_SCHEMA,
+            max_output_tokens=32768,
         ),
     )
     return getattr(response, "text", "") or ""
@@ -247,14 +303,10 @@ def transcribe_gemini(
 def _transcribe_chunk(
     send: Callable[[bytes], str], data: bytes, length: float, i: int, total: int
 ) -> list[tuple[float, float, str]]:
-    from ..providers.base import extract_json_object
-
     last_error: Exception | None = None
-    for _attempt in range(2):  # a second try only for malformed JSON
+    for _attempt in range(PARSE_ATTEMPTS):  # extra tries only for malformed JSON
         try:
-            payload = extract_json_object(send(data))
-            raw = payload.get("segments") or payload.get("clips") or []
-            return clean_segments(raw, length)
+            return clean_segments(parse_segments_reply(send(data)), length)
         except Exception as exc:
             last_error = exc
             log.warning("Gemini transcription chunk %d failed: %s", i, exc)

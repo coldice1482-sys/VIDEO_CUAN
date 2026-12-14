@@ -316,13 +316,11 @@ def test_anthropic_provider_sends_no_prefill_or_temperature(monkeypatch):
 # --- cloud transcription -------------------------------------------------
 
 
-def test_transcription_backend_follows_mode():
+def test_transcription_backend_explicit_choice():
     from autoclip.cuan.cloud_asr import backend_name
 
     s = config.Settings()
     assert backend_name(s) == "local"
-    s.cuan.mode = "online"
-    assert backend_name(s) == "gemini"
     s.cuan.transcription = "google_stt"
     assert backend_name(s) == "google_stt"
 
@@ -682,3 +680,42 @@ def test_highlights_fail_loudly_when_every_window_fails():
 
     with pytest.raises(highlights.HighlightError, match="Every transcript window failed"):
         asyncio.run(highlights.detect(t, Down(), DetectionConfig(), job_id="j"))
+
+
+def test_transcription_auto_means_local():
+    from autoclip.cuan.cloud_asr import backend_name
+
+    s = config.Settings()
+    s.cuan.mode = "online"
+    assert backend_name(s) == "local"
+    s.cuan.transcription = "gemini"
+    assert backend_name(s) == "gemini"
+
+
+def test_parse_segments_salvages_broken_json():
+    from autoclip.cuan.cloud_asr import parse_segments_reply
+
+    broken = (
+        '{"segments": [{"start": 0.0, "end": 2.5, "text": "halo semua"}, '
+        '{"start": 2.5, "end": 4.0, "text": "dia bilang "oke" lalu pergi"}, '
+        '{"start": 4.0, "end": 5'
+    )
+    segs = parse_segments_reply(broken)
+    assert [s["text"] for s in segs] == ["halo semua", 'dia bilang "oke" lalu pergi']
+    with pytest.raises(ValueError):
+        parse_segments_reply("bukan json")
+
+
+def test_gemini_chunk_retries_on_bad_json(monkeypatch, tmp_path, no_wait):
+    import json
+
+    from autoclip.cuan import cloud_asr
+
+    _fake_cut(monkeypatch)
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"1")
+    replies = iter(["{not json", json.dumps({"segments": [{"start": 0, "end": 1, "text": "ya"}]})])
+    t = cloud_asr.transcribe_gemini(
+        audio, config.Settings(), duration_s=5, call=lambda d: next(replies)
+    )
+    assert [w.text for w in t.words] == ["ya"]

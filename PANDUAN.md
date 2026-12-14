@@ -223,6 +223,15 @@ autoclip clip "D:\VIDEO CLIPPER\uji.mp4" --max-clips 2
 
 Audio dikirim ke Gemini per potongan 5 menit. Catatan: waktu per kata dari Gemini adalah perkiraan, jadi subtitle bisa meleset sedikit; tier gratis Gemini boleh dipakai Google untuk melatih model, jadi jangan kirim audio yang rahasia. Alternatif: `autoclip cuan transcription google_stt` (butuh Speech-to-Text API aktif, berbayar setelah 60 menit gratis per bulan).
 
+Kalau muncul error `'ascii' codec can't encode character ... (header 'x-goog-api-key')`, API key yang tersimpan salah tempel. Simpan ulang lalu tes (tes ini gratis, satu panggilan ringan):
+
+```powershell
+autoclip config set-secret gemini
+autoclip config test-secret gemini
+```
+
+Saat menempel di PowerShell tulisannya memang tidak terlihat; klik kanan sekali untuk menempel, lalu Enter. Tool sekarang menolak isi yang bukan API key dan menampilkan pratinjau seperti `AIza…x1Yz (39 karakter)`. Kalau `test-secret` bilang kunci dibaca dari `.env`, perbaiki baris `AUTOCLIP_GEMINI_KEY` di file `.env` karena itu menang atas keyring.
+
 Untuk mencoba Whisper lokal lagi dengan pengaturan paling aman:
 
 ```powershell

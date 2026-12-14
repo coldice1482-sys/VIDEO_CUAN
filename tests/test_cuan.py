@@ -460,9 +460,8 @@ def test_require_secret_raises_for_garbled_key(monkeypatch, tmp_path):
 
 
 def test_set_secret_cli_rejects_garbage(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
-
     from autoclip.cli import app
+    from typer.testing import CliRunner
 
     monkeypatch.setenv("AUTOCLIP_HOME", str(tmp_path))
     monkeypatch.delenv("AUTOCLIP_GEMINI_KEY", raising=False)

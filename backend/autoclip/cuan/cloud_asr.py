@@ -87,6 +87,14 @@ _SEGMENT_RE = re.compile(
 )
 
 
+#: Shown whenever Gemini/Google STT transcription is chosen.
+EXPERIMENTAL_NOTE = (
+    "Transkripsi online masih eksperimental: waktu per kata hanya perkiraan dan bisa "
+    "meleset puluhan detik, sehingga subtitle dan titik potong bisa tidak pas. "
+    "Pakai Whisper lokal (`autoclip cuan transcription auto`) kalau PC-mu sanggup."
+)
+
+
 def backend_name(settings: Settings) -> str:
     """``auto`` means local Whisper: exact word timing, no quota, no server load.
 
@@ -142,14 +150,33 @@ def words_from_segment(text: str, start: float, end: float) -> list[Word]:
 
 
 def clean_segments(raw: list[dict], chunk_len: float) -> list[tuple[float, float, str]]:
-    """Validate model-reported segments: numeric, inside the chunk, ordered, no overlap."""
-    out: list[tuple[float, float, str]] = []
+    """Validate model-reported segments: numeric, inside the chunk, ordered, no overlap.
+
+    Gemini sometimes reports times on a stretched clock (seen: 262 s for speech at
+    181 s, about 1.45x). When speech is reported as starting after the chunk has
+    ended, every time is scaled back so the timeline fits the chunk again.
+    """
+    parsed: list[tuple[float, float, dict]] = []
     for seg in raw:
         try:
-            start = float(seg.get("start", 0))
-            end = float(seg.get("end", 0))
-        except (TypeError, ValueError):
+            parsed.append((float(seg.get("start", 0)), float(seg.get("end", 0)), seg))
+        except (TypeError, ValueError, AttributeError):
             continue
+    # Only speech that *starts* past the end proves a stretched clock; one
+    # overlong final segment is just clamped below.
+    latest_start = max((s for s, _e, _ in parsed), default=0.0)
+    latest = max((max(s, e) for s, e, _ in parsed), default=0.0)
+    scale = chunk_len / latest if latest_start > chunk_len else 1.0
+    if scale != 1.0:
+        log.warning(
+            "Gemini timestamps run to %.0fs in a %.0fs chunk; rescaling by %.2f.",
+            latest,
+            chunk_len,
+            scale,
+        )
+    out: list[tuple[float, float, str]] = []
+    for start, end, seg in parsed:
+        start, end = start * scale, end * scale
         text = re.sub(r"\s+", " ", str(seg.get("text", ""))).strip()
         if not text:
             continue
@@ -488,5 +515,5 @@ def transcribe(
         )
     if not duration_s:
         duration_s = ffmpeg.probe(audio).duration_s
-    log.info("Transcribing in the cloud with %s", backend)
+    log.warning("%s (%s)", EXPERIMENTAL_NOTE, backend)
     return fn(audio, settings, duration_s=duration_s, on_progress=on_progress, cancelled=cancelled)

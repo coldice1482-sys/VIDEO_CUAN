@@ -757,3 +757,17 @@ def test_indonesian_is_the_default_language(tmp_path, monkeypatch):
 
     prompt = render_window_prompt(W(), detection_config(s))
     assert "Write `title` and `reason` in Indonesian" in prompt
+
+
+def test_stretched_gemini_timestamps_are_rescaled():
+    from autoclip.cuan.cloud_asr import clean_segments
+
+    raw = [
+        {"start": 0.0, "end": 10.0, "text": "awal"},
+        {"start": 262.0, "end": 270.0, "text": "tengah"},
+        {"start": 430.0, "end": 435.0, "text": "akhir"},
+    ]
+    segs = clean_segments(raw, 300.0)
+    assert segs[1][0] == pytest.approx(262 * 300 / 435)
+    assert segs[-1][1] == pytest.approx(300.0)
+    assert clean_segments([{"start": 1, "end": 2, "text": "ok"}], 300.0) == [(1.0, 2.0, "ok")]

@@ -134,6 +134,10 @@ def transcription(
         f"Transkripsi: [bold]{settings.cuan.transcription}[/bold] "
         f"(dipakai sekarang: {backend_name(settings)})"
     )
+    if backend_name(settings) != "local":
+        from .cloud_asr import EXPERIMENTAL_NOTE
+
+        console.print(f"[yellow]{EXPERIMENTAL_NOTE}[/yellow]")
 
 
 @cuan_app.command()

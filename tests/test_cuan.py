@@ -280,3 +280,34 @@ def test_dotenv_supplies_keys(tmp_path, monkeypatch):
 
     assert "OTHER" not in os.environ
     monkeypatch.delenv("AUTOCLIP_GOOGLE_TTS_KEY", raising=False)
+
+
+# --- Claude provider -----------------------------------------------------
+
+
+def test_anthropic_provider_sends_no_prefill_or_temperature(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from autoclip.providers import DetectionConfig
+    from autoclip.providers.anthropic_provider import AnthropicProvider
+
+    captured = {}
+
+    class FakeMessages:
+        async def create(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                stop_reason="end_turn",
+                content=[SimpleNamespace(type="text", text='{"clips": []}')],
+            )
+
+    fake = SimpleNamespace(beta=SimpleNamespace(messages=FakeMessages()))
+    provider = AnthropicProvider(api_key="k")
+    monkeypatch.setattr(provider, "_client", lambda: fake)
+    out = asyncio.run(provider._complete("sys", "user", DetectionConfig()))
+    assert out == '{"clips": []}'
+    assert captured["model"] == "claude-opus-5-5"
+    assert "temperature" not in captured
+    assert captured["messages"] == [{"role": "user", "content": "user"}]
+    assert captured["fallbacks"] == "default"

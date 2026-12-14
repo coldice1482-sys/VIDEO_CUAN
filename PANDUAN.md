@@ -88,6 +88,18 @@ Model Gemini default-nya `gemini-2.5-flash`. Kalau Google sudah memensiunkannya,
 `config.json` → `providers.gemini.model`. Suara default-nya `id-ID-Chirp3-HD-Achernar`. Untuk
 menghemat biaya, ganti menjadi `id-ID-Wavenet-A` di `cuan.google_voice`.
 
+**Mau pakai Claude, bukan Gemini?**
+```powershell
+autoclip cuan mode online --llm anthropic
+```
+Isi `AUTOCLIP_ANTHROPIC_KEY=` di `.env` (API key dari console.anthropic.com, akunnya terpisah
+dari langganan claude.ai), atau jalankan `autoclip config set-secret anthropic`. Model
+default-nya `claude-opus-5-5`, dengan tarif sekitar US$4 per 1 juta token input dan US$20 per
+1 juta token output. Claude **tidak punya kuota gratis** seperti Gemini. Untuk menghemat, ganti
+`providers.anthropic.model` menjadi `claude-sonnet-5-5` (US$2/US$10) atau `claude-haiku-5-5`
+(US$0,10/US$0,50). Suara narasi tetap dari Google Cloud TTS. Kembali ke Gemini dengan
+`autoclip cuan mode online --llm gemini`.
+
 Lokasi `config.json`: `C:\Users\<nama>\.autoclip\config.json` (cek dengan `autoclip config path`).
 
 ## 4. Alur kerja Shorts

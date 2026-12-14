@@ -95,6 +95,9 @@ def _print_report(report) -> None:
 @cuan_app.command()
 def mode(
     value: str = typer.Argument("", help="offline atau online. Kosongkan untuk melihat."),
+    llm: str = typer.Option(
+        "", "--llm", help="LLM untuk mode online: gemini (default) atau anthropic (Claude)."
+    ),
 ) -> None:
     """Lihat/ubah mode: offline (Ollama + Piper) atau online (Gemini/Claude + Google TTS)."""
     settings = config.load()
@@ -103,6 +106,12 @@ def mode(
             console.print("[red]Pilih offline atau online.[/red]")
             raise typer.Exit(2)
         settings.cuan.mode = value  # type: ignore[assignment]
+    if llm:
+        if llm not in ("gemini", "anthropic", "openai"):
+            console.print("[red]Pilih gemini, anthropic, atau openai.[/red]")
+            raise typer.Exit(2)
+        settings.cuan.online_provider = llm  # type: ignore[assignment]
+    if value or llm:
         config.save(settings)
     c = settings.cuan
     llm = c.online_provider if c.mode == "online" else c.offline_provider

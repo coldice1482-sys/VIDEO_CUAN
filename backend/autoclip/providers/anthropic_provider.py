@@ -8,14 +8,18 @@ from .base import DetectionConfig, LLMProvider, ProviderError, ProviderStatus
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "claude-sonnet-5"
+DEFAULT_MODEL = "claude-opus-5-5"
 
 #: Shown in the settings UI. Kept short and current rather than exhaustive.
 SUGGESTED_MODELS = [
-    "claude-opus-5",
-    "claude-sonnet-5",
-    "claude-haiku-4-5-20251001",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
 ]
+
+#: Server-side refusal fallback: if the model declines, the API reruns the request
+#: on a suitable fallback model inside the same call.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class AnthropicProvider(LLMProvider):
@@ -46,26 +50,29 @@ class AnthropicProvider(LLMProvider):
         return AsyncAnthropic(**kwargs)
 
     async def _complete(self, system: str, user: str, config: DetectionConfig) -> str:
+        # Current Claude models reject `temperature` and assistant prefill with a 400,
+        # so neither is sent; the JSON-only instruction in the prompt plus
+        # `extract_json_object` handle stray prose or fences instead.
         client = self._client()
         try:
-            message = await client.messages.create(
+            message = await client.beta.messages.create(
                 model=self.model,
-                max_tokens=4096,
-                temperature=config.temperature,
+                max_tokens=16000,
                 system=system,
-                messages=[
-                    {"role": "user", "content": user},
-                    # Prefilling the assistant turn with an opening brace is the
-                    # cheapest way to stop Claude prepending a sentence of prose.
-                    {"role": "assistant", "content": "{"},
-                ],
+                messages=[{"role": "user", "content": user}],
+                betas=[FALLBACK_BETA],
+                fallbacks="default",
             )
         except Exception as exc:
             raise _translate(exc, self.name, self.model) from exc
 
-        text = "".join(block.text for block in message.content if hasattr(block, "text"))
-        # Put back the brace we prefilled.
-        return "{" + text
+        if message.stop_reason == "refusal":
+            raise ProviderError(
+                "Claude declined this request.",
+                provider=self.name,
+                hint="Try another provider for this video, or check the transcript content.",
+            )
+        return "".join(block.text for block in message.content if block.type == "text")
 
     async def health_check(self) -> ProviderStatus:
         if not self.api_key:
@@ -76,7 +83,7 @@ class AnthropicProvider(LLMProvider):
             client = self._client()
             await client.messages.create(
                 model=self.model,
-                max_tokens=1,
+                max_tokens=16,
                 messages=[{"role": "user", "content": "ok"}],
             )
         except Exception as exc:

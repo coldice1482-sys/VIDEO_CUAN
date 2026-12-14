@@ -530,6 +530,7 @@ def test_gemini_404_gives_model_hint(tmp_path):
 
     settings = config.Settings()
     original = cloud_asr.cut_chunk
+
     def fake_cut(audio, start, length, out, codec):
         out.write_bytes(b"x")
         return out

@@ -1,0 +1,179 @@
+# VIDEO_CUAN — Panduan (Windows)
+
+Tool ini dibangun di atas [AutoClip](https://github.com/artbyjazi/autoclip) (lisensi MIT,
+lihat `LICENSE`). Fungsinya: memotong video panjang dari kreator yang **sudah memberi izin**,
+menambahkan narasi Bahasa Indonesia, mengecek kebijakan YouTube, lalu menyiapkan teks upload.
+Upload ke YouTube tetap kamu lakukan sendiri secara manual.
+
+> **Penting.** Tool ini tidak mengunduh dari YouTube (fitur download lewat URL dimatikan
+> karena melanggar ToS YouTube). Minta file asli dari kreatornya, misalnya lewat Google Drive.
+
+## 1. Yang perlu dipasang
+
+| Program | Cara pasang | Catatan |
+|---|---|---|
+| Python 3.11 atau 3.12 | python.org, centang **Add Python to PATH** | **Jangan 3.13**, karena MediaPipe belum mendukungnya |
+| ffmpeg (versi *full*) | `winget install Gyan.FFmpeg` | Versi *Essentials* tidak bisa membakar subtitle |
+| Node.js 20+ | `winget install OpenJS.NodeJS.LTS` | Hanya untuk build tampilan web |
+| Git | `winget install Git.Git` | |
+| GPU NVIDIA (opsional) | Driver terbaru | Transkripsi jadi beberapa kali lebih cepat |
+
+## 2. Instalasi
+
+Buka PowerShell di `D:\VIDEO CLIPPER`:
+
+```powershell
+git clone https://github.com/coldice1482-sys/VIDEO_CUAN.git
+cd VIDEO_CUAN
+pip install uv
+uv venv --python 3.12
+.venv\Scripts\activate
+uv pip install -e ".[gpu]"        # tanpa GPU NVIDIA: uv pip install -e .
+cd frontend; npm install; npm run build; cd ..
+autoclip doctor                   # cek semuanya, ikuti saran yang muncul
+```
+
+## 3. Pilih mode: offline atau online
+
+```powershell
+autoclip cuan mode offline   # Ollama + Piper: gratis, tanpa internet, suara agak robotik
+autoclip cuan mode online    # Gemini/Claude + Google Cloud TTS: suara natural, berbayar per pemakaian
+```
+
+**Untuk mode offline:**
+1. Pasang Ollama dari ollama.com, lalu `ollama pull qwen2.5:7b` (atau model lain yang kuat
+   untuk Bahasa Indonesia). Isi nama modelnya di `config.json` → `providers.ollama.model`.
+2. Pasang Piper dengan `pip install piper-tts`.
+3. Unduh suara Indonesia `id_ID-news_tts-medium.onnx` beserta `.onnx.json`-nya dari
+   huggingface.co/rhasspy/piper-voices (folder `id/id_ID/news_tts/medium`). Isi path lengkapnya
+   di `config.json` → `cuan.piper_model`.
+
+**Untuk mode online (Gemini + Google Cloud TTS):**
+
+*a. API key Gemini (punya kuota gratis):*
+1. Buka aistudio.google.com/apikey, login, lalu klik **Create API key**.
+2. Cek kuota gratis yang berlaku saat ini di aistudio.google.com/rate-limit. Kuota dihitung
+   per project dan di-reset tiap tengah malam waktu Pasifik (sekitar jam 14.00–15.00 WIB).
+3. Catatan: di tier gratis, Google boleh memakai data yang kamu kirim untuk melatih produknya.
+   Yang dikirim hanya teks transkrip, bukan videonya. Tapi kalau ada kreator yang melarang
+   materinya diproses AI pihak ketiga, pakai mode offline untuk kreator itu.
+
+*b. API key Google Cloud Text-to-Speech:*
+1. Buka console.cloud.google.com, buat project (misalnya `video-cuan`), lalu aktifkan
+   **Billing**. TTS tetap meminta kartu terdaftar walaupun ada kuota gratisnya.
+2. Menu **APIs & Services → Library**, cari **Cloud Text-to-Speech API**, lalu **Enable**.
+3. Menu **APIs & Services → Credentials → Create credentials → API key**. Klik **Restrict key**,
+   lalu batasi hanya ke *Cloud Text-to-Speech API*.
+4. Kuota gratis per bulan: suara Chirp 3 HD 1 juta karakter (lalu US$30 per 1 juta), WaveNet
+   4 juta karakter (lalu US$4 per 1 juta). Satu naskah Shorts sekitar 300–500 karakter.
+
+*c. Pasang alarm budget. Wajib, supaya tagihan tidak kebobolan:*
+1. Menu **Billing → Budgets & alerts → Create budget**.
+2. Pilih project `video-cuan`, isi jumlahnya (misalnya Rp50.000), lalu nyalakan email peringatan
+   di 50%, 90%, dan 100%.
+3. Ingat, budget hanya **memberi peringatan dan tidak menghentikan tagihan**. Kalau mau benar-benar
+   aman, pakai suara WaveNet yang kuota gratisnya 4 kali lebih besar.
+
+*d. Simpan key-nya.* Salin `.env.example` menjadi `.env` di folder VIDEO_CUAN, lalu isi:
+```
+AUTOCLIP_GEMINI_KEY=...
+AUTOCLIP_GOOGLE_TTS_KEY=...
+```
+`.env` sudah masuk `.gitignore`, jadi **jangan pernah di-commit atau dikirim ke orang lain**.
+Opsi yang lebih aman adalah `autoclip config set-secret gemini` dan
+`autoclip config set-secret google_tts`, karena key-nya disimpan di Windows Credential Manager,
+bukan di file teks.
+
+Model Gemini default-nya `gemini-2.5-flash`. Kalau Google sudah memensiunkannya, ganti di
+`config.json` → `providers.gemini.model`. Suara default-nya `id-ID-Chirp3-HD-Achernar`. Untuk
+menghemat biaya, ganti menjadi `id-ID-Wavenet-A` di `cuan.google_voice`.
+
+Lokasi `config.json`: `C:\Users\<nama>\.autoclip\config.json` (cek dengan `autoclip config path`).
+
+## 4. Alur kerja Shorts
+
+```powershell
+autoclip clip "D:\VIDEO CLIPPER\sumber\podcast.mp4"     # potong + subtitle; catat job id
+autoclip cuan sources                                   # lihat source id
+autoclip cuan rights add <source_id> --creator "Nama Kreator" `
+    --channel https://youtube.com/@kreator --type written_permission `
+    --proof "D:\VIDEO CLIPPER\izin\kreator.png" --terms "maks 60 detik, wajib kredit" `
+    --monetize --max-segment 60
+autoclip cuan script <job_id>      # AI menulis draf naskah -> file .naskah.txt
+```
+
+**Edit setiap file `.naskah.txt` dengan kata-katamu sendiri.** Langkah ini yang paling
+menentukan lolos atau tidaknya YPP. Kalau naskah AI generik dibacakan suara AI di banyak video,
+itu persis pola *inauthentic content* yang ditolak YouTube.
+
+```powershell
+autoclip cuan narrate <job_id>
+```
+
+Hasil per klip (di `C:\Users\<nama>\.autoclip\exports\<job_id>\`):
+- `*.narasi.mp4`: video siap upload
+- `*.narasi.cek-kebijakan.md`: hasil cek kebijakan (DITOLAK / BOLEH DENGAN CATATAN / LOLOS)
+- `*.narasi.upload.txt`: judul, deskripsi (sudah ada kredit), dan tag
+
+## 5. Alur kerja video panjang
+
+```powershell
+autoclip clip "D:\...\sumber.mp4" --ratio 16:9 --max-clips 5
+autoclip cuan script <job_id> --longform
+# edit longform.naskah.txt
+autoclip cuan longform <job_id> --title "Judul videomu"
+```
+
+Hasilnya `longform.mp4` (1920x1080) dengan susunan: pembuka, lalu klip, lalu narasi jembatan,
+lalu klip berikutnya, dan seterusnya, ditutup dengan penutup. Daftar chapter otomatis masuk ke
+deskripsi.
+
+## 6. Cek kebijakan untuk video yang diedit di luar tool
+
+```powershell
+autoclip cuan check video.mp4 -s <source_id> --kind shorts --narration-s 12 --title "..."
+```
+
+Angka batas di pemeriksaan ini (misalnya narasi minimal 25% untuk video panjang) adalah aturan
+internal proyek ini, **bukan angka resmi YouTube**. YouTube tidak pernah memublikasikan angka
+semacam itu.
+
+## 7. Membuka dari HP di luar rumah (Tailscale)
+
+Aplikasi ini **tidak punya login**. Jadi jangan pernah membukanya ke internet, misalnya lewat
+port forwarding di router atau `--host 0.0.0.0` di Wi-Fi umum. Cara amannya pakai Tailscale,
+yang membuat jaringan pribadi antara perangkat milikmu sendiri.
+
+1. Pasang Tailscale di PC (tailscale.com/download), lalu login.
+2. Pasang aplikasi Tailscale di HP, lalu login dengan **akun yang sama**.
+3. Di PC, pilih salah satu cara berikut:
+
+   **Cara A (disarankan): Tailscale Serve, dapat HTTPS dan aplikasi tetap lokal**
+   ```powershell
+   autoclip serve --no-open                # tetap di 127.0.0.1
+   tailscale serve --bg 8000               # di jendela PowerShell lain
+   ```
+   Buka alamat `https://<nama-pc>.<tailnet>.ts.net` yang ditampilkan, dari HP yang Tailscale-nya
+   menyala. **Jangan** pakai `tailscale funnel`, karena itu membuka aplikasi ke seluruh internet.
+
+   **Cara B: bind langsung ke IP Tailscale**
+   ```powershell
+   autoclip serve --tailscale --no-open
+   ```
+   Lalu buka `http://100.x.y.z:8000` dari HP.
+
+4. PC harus **menyala dan tidak sleep** selama kamu ingin mengaksesnya. Atur di
+   Settings → System → Power → Sleep: *Never* saat dicolok listrik.
+
+Keterbatasan saat ini: tampilan web baru mencakup proses pemotongan dan subtitle. Perintah
+`autoclip cuan ...` (izin, narasi, long-form, cek kebijakan) masih lewat terminal. Kalau mau
+menjalankannya dari HP, pakai aplikasi SSH lewat Tailscale (misalnya Termius), atau tunggu
+versi berikutnya yang menambahkan menu ini ke tampilan web.
+
+## Lisensi komponen
+
+- Kode dasar: AutoClip, MIT (c) Jad Ghazi. File `LICENSE` wajib tetap ada.
+- `backend/autoclip/cuan/`: tambahan VIDEO_CUAN, MIT.
+- Piper: GPL, dipanggil sebagai program terpisah dan tidak digabung ke kode.
+- Kode dari ViralCutter (GPL), hotclip (AGPL), SupoClip (non-komersial), dan clipping-tool
+  (tanpa lisensi) **tidak** dipakai.

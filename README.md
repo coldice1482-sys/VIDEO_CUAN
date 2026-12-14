@@ -1,3 +1,5 @@
+> **VIDEO_CUAN:** fork dari AutoClip dengan narasi TTS Indonesia, catatan izin kreator, cek kebijakan YouTube, dan mode video panjang. Panduan berbahasa Indonesia ada di [PANDUAN.md](PANDUAN.md). README di bawah ini adalah README asli AutoClip.
+
 # AutoClip
 
 **Open-source, local-first AI video clipper.** Long video in → ranked, caption-burned, speaker-tracked 9:16 clips out.

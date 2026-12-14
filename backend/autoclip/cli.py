@@ -357,7 +357,7 @@ def config_path_cmd() -> None:
 def config_set_secret(
     key: str = typer.Argument(
         ...,
-        help="Provider name (anthropic, openai, gemini) or 'huggingface_token'.",
+        help="Provider name (anthropic, openai, gemini), 'huggingface_token' or 'google_tts'.",
     ),
 ) -> None:
     """Store an API key or token. The value is prompted for, never passed as an argument.
@@ -365,7 +365,7 @@ def config_set_secret(
     Prompting rather than accepting a flag keeps the secret out of your shell
     history and out of the process list.
     """
-    valid = (*config.KEYED_PROVIDERS, config.HF_TOKEN_KEY)
+    valid = (*config.KEYED_PROVIDERS, config.HF_TOKEN_KEY, config.GOOGLE_TTS_KEY)
     if key not in valid:
         console.print(f"[red]Unknown secret '{key}'.[/red] Expected one of: {', '.join(valid)}")
         raise typer.Exit(2)
@@ -427,6 +427,9 @@ def clip(
 
     db.init()
     settings = config.load()
+    from .cuan.modes import apply_mode
+
+    apply_mode(settings)
 
     if provider:
         settings.active_provider = provider  # type: ignore[assignment]
@@ -447,6 +450,15 @@ def clip(
     try:
         with console.status("[cyan]Fetching source...", spinner="dots"):
             if ingest.is_youtube_url(target):
+                if not settings.cuan.allow_url_ingest:
+                    raise ingest.IngestError(
+                        "Download dari URL dimatikan (URL ingest is disabled).",
+                        hint=(
+                            "Mengunduh dari YouTube melanggar ToS YouTube, walau kreator "
+                            "mengizinkan clipping. Minta file asli dari kreator, lalu jalankan "
+                            "`autoclip clip D:\\path\\video.mp4`."
+                        ),
+                    )
                 source = ingest.ingest_youtube(target, settings.ingest)
             else:
                 source = ingest.ingest_file(Path(target))
@@ -636,6 +648,12 @@ def serve(
     open_browser: bool = typer.Option(
         True, "--open/--no-open", help="Open a browser once the server is up."
     ),
+    tailscale: bool = typer.Option(
+        False,
+        "--tailscale",
+        help="Bind only to this PC's Tailscale IP, so your own devices on the tailnet "
+        "(e.g. your phone) can reach it and nobody else can.",
+    ),
 ) -> None:
     """Start the AutoClip web app."""
     import threading
@@ -645,8 +663,20 @@ def serve(
 
     from . import db
     from .app import static_dir
+    from .cuan.remote import TailscaleError, tailscale_ipv4
 
     db.init()
+
+    if tailscale:
+        try:
+            host = tailscale_ipv4()
+        except TailscaleError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        console.print(
+            f"[green]Tailscale:[/green] hanya perangkat di tailnet-mu yang bisa membuka "
+            f"http://{host}:{port}"
+        )
 
     if static_dir() is None:
         console.print(
@@ -703,3 +733,9 @@ def _format_duration(seconds: float) -> str:
 
 if __name__ == "__main__":  # pragma: no cover
     app()
+
+
+# VIDEO_CUAN commands: rights records, Indonesian TTS, narration, policy gate, long-form.
+from .cuan.cli import cuan_app  # noqa: E402
+
+app.add_typer(cuan_app, name="cuan")

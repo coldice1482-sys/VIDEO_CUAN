@@ -39,6 +39,9 @@ ProviderName = Literal["anthropic", "openai", "gemini", "ollama"]
 #: Providers that authenticate with an API key. Ollama runs locally and needs none.
 KEYED_PROVIDERS: tuple[str, ...] = ("anthropic", "openai", "gemini")
 
+#: Secret name for the Google Cloud Text-to-Speech API key (online narration).
+GOOGLE_TTS_KEY = "google_tts"
+
 #: Extra secrets that aren't tied to a provider.
 HF_TOKEN_KEY = "huggingface_token"
 
@@ -94,6 +97,32 @@ class ExportSettings(BaseModel):
     write_srt: bool = False
 
 
+class CuanSettings(BaseModel):
+    """VIDEO_CUAN additions: offline/online switch, TTS, and policy guard rails."""
+
+    #: "offline" = Ollama + Piper (no internet needed after setup).
+    #: "online"  = Gemini/Claude + Google Cloud TTS (better quality, needs keys).
+    mode: Literal["offline", "online"] = "offline"
+    #: Provider used for highlights and narration scripts in each mode.
+    offline_provider: ProviderName = "ollama"
+    online_provider: ProviderName = "gemini"
+    #: Path to a Piper .onnx voice (e.g. id_ID-news_tts-medium.onnx).
+    piper_model: str = ""
+    #: Piper executable. "piper" on PATH, or a full path to piper.exe.
+    piper_binary: str = "piper"
+    #: Google Cloud TTS voice name, e.g. id-ID-Chirp3-HD-Achernar or id-ID-Wavenet-A.
+    google_voice: str = "id-ID-Chirp3-HD-Achernar"
+    google_speaking_rate: float = 1.0
+    #: Download sources by URL (yt-dlp). Off by default: downloading from YouTube
+    #: breaks YouTube's Terms of Service even when the creator agreed to clipping.
+    #: Ask creators for the original file instead.
+    allow_url_ingest: bool = False
+    #: Refuse to export when a source has no creator-permission record.
+    require_rights_record: bool = True
+    #: Volume of the original audio while narration plays (0..1).
+    duck_volume: float = 0.18
+
+
 class Settings(BaseModel):
     """Top-level persisted settings."""
 
@@ -102,7 +131,7 @@ class Settings(BaseModel):
         default_factory=lambda: {
             "anthropic": ProviderSettings(model="claude-sonnet-5"),
             "openai": ProviderSettings(model="gpt-4o"),
-            "gemini": ProviderSettings(model="gemini-2.0-flash"),
+            "gemini": ProviderSettings(model="gemini-2.5-flash"),
             "ollama": ProviderSettings(model="", base_url="http://localhost:11434"),
         }
     )
@@ -110,6 +139,7 @@ class Settings(BaseModel):
     clips: ClipSettings = Field(default_factory=ClipSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     export: ExportSettings = Field(default_factory=ExportSettings)
+    cuan: CuanSettings = Field(default_factory=CuanSettings)
 
     #: Set when secrets had to be written to config.json because no keyring
     #: backend was usable. Surfaced as a warning in the UI and in `doctor`.
@@ -192,11 +222,39 @@ def _keyring():
     return keyring
 
 
+def load_dotenv() -> None:
+    """Load ``AUTOCLIP_*`` variables from a ``.env`` file, if one exists.
+
+    Looks in the current folder, then the AutoClip home. Variables already set in
+    the environment win. Only ``AUTOCLIP_`` names are read, so an unrelated
+    ``.env`` cannot change anything else. The OS keyring (`config set-secret`) is
+    still the safer place for keys; ``.env`` is offered because it is simpler to
+    edit and back up. Never commit it.
+    """
+    for candidate in (Path.cwd() / ".env", paths.root() / ".env"):
+        if not candidate.is_file():
+            continue
+        try:
+            lines = candidate.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, value = line.split("=", 1)
+            name = name.strip().removeprefix("export ").strip()
+            value = value.strip().strip('"').strip("'")
+            if name.startswith("AUTOCLIP_") and value and name not in os.environ:
+                os.environ[name] = value
+
+
 def get_secret(key: str, settings: Settings | None = None) -> str | None:
     """Return a stored secret, or None if unset.
 
     ``key`` is a provider name for API keys, or :data:`HF_TOKEN_KEY`.
     """
+    load_dotenv()
     env_override = os.environ.get(f"AUTOCLIP_{key.upper()}_KEY")
     if env_override:
         return env_override

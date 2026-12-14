@@ -1,0 +1,282 @@
+"""Tests for the VIDEO_CUAN additions (autoclip.cuan)."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from datetime import date
+from pathlib import Path
+
+import pytest
+from autoclip import config
+from autoclip.cuan import longform, narration, policy, rights, tts
+from autoclip.cuan.metadata import build_description
+from autoclip.cuan.modes import apply_mode, tts_backend_name
+from typer.testing import CliRunner
+
+HAS_FFMPEG = shutil.which("ffmpeg") is not None
+
+
+def _record(**kw) -> rights.RightsRecord:
+    base = {
+        "source_id": "src1",
+        "creator_name": "Kreator A",
+        "channel_url": "https://youtube.com/@kreatora",
+        "permission_type": "written_permission",
+        "proof": "https://example.com/izin.png",
+        "terms": "maks 60 detik, wajib kredit",
+        "monetization_allowed": True,
+    }
+    base.update(kw)
+    return rights.RightsRecord(**base)
+
+
+# --- modes ---------------------------------------------------------------
+
+
+def test_mode_switch_selects_provider_and_tts():
+    s = config.Settings()
+    s.cuan.mode = "offline"
+    assert apply_mode(s).active_provider == "ollama"
+    assert tts_backend_name(s) == "piper"
+    s.cuan.mode = "online"
+    assert apply_mode(s).active_provider == "gemini"
+    assert tts_backend_name(s) == "google"
+
+
+def test_url_ingest_is_off_by_default():
+    assert config.Settings().cuan.allow_url_ingest is False
+
+
+def test_cli_refuses_youtube_url():
+    from autoclip.cli import app
+
+    result = CliRunner().invoke(app, ["clip", "https://www.youtube.com/watch?v=abc"])
+    assert result.exit_code == 1
+    assert "dimatikan" in result.output
+
+
+# --- rights --------------------------------------------------------------
+
+
+def test_rights_roundtrip_and_ok():
+    rights.save(_record())
+    loaded = rights.load("src1")
+    assert loaded is not None and loaded.creator_name == "Kreator A"
+    assert not [i for i in rights.check(loaded) if i.level == "block"]
+
+
+def test_rights_missing_blocks():
+    assert rights.check(None)[0].level == "block"
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"proof": ""},
+        {"monetization_allowed": False},
+        {"expires": date(2020, 1, 1)},
+    ],
+)
+def test_rights_blockers(kw):
+    issues = rights.check(_record(**kw), today=date(2026, 12, 14))
+    assert any(i.level == "block" for i in issues)
+
+
+# --- tts -----------------------------------------------------------------
+
+
+def test_split_text_respects_limit():
+    text = "Kalimat pertama. " * 200
+    chunks = tts.split_text(text, max_chars=100)
+    assert all(len(c) <= 100 for c in chunks)
+    assert "".join(chunks).replace(" ", "") == text.replace(" ", "")
+
+
+def test_google_body_language_from_voice():
+    body = tts.google_request_body("halo", "id-ID-Chirp3-HD-Achernar", 1.1)
+    assert body["voice"] == {"languageCode": "id-ID", "name": "id-ID-Chirp3-HD-Achernar"}
+    assert body["audioConfig"]["audioEncoding"] == "LINEAR16"
+
+
+def test_piper_command():
+    cmd = tts.piper_command("piper", "m.onnx", Path("o.wav"))
+    assert cmd == ["piper", "--model", "m.onnx", "--output_file", "o.wav"]
+
+
+def test_missing_piper_model_explains():
+    with pytest.raises(tts.TTSError, match="Piper"):
+        tts.synthesize("halo", Path("x.wav"), config.Settings(), backend="piper")
+
+
+def test_missing_google_key_explains(monkeypatch):
+    monkeypatch.setattr(tts, "get_secret", lambda *a, **k: None)
+    with pytest.raises(tts.TTSError, match="google_tts"):
+        tts.synthesize("halo", Path("x.wav"), config.Settings(), backend="google")
+
+
+# --- narration -----------------------------------------------------------
+
+
+def test_script_text_roundtrip():
+    s = narration.NarrationScript(intro="Halo.", outro="Sampai jumpa.", bridges=["Lanjut."])
+    back = narration.NarrationScript.from_text(s.to_text())
+    assert back == s
+
+
+def test_mix_filter_ducks_during_narration():
+    graph = narration.build_mix_filter([(0.0, 4.0), (20.0, 3.0)], duck_volume=0.2)
+    assert "between(t,0.000,4.000)+between(t,20.000,23.000)" in graph
+    assert "adelay=20000" in graph
+    assert "amix=inputs=3" in graph
+
+
+# --- policy --------------------------------------------------------------
+
+
+def _facts(**kw) -> policy.VideoFacts:
+    base = {
+        "kind": "shorts",
+        "duration_s": 45,
+        "narration_s": 10,
+        "longest_original_s": 45,
+        "width": 1080,
+        "height": 1920,
+        "title": "Pelajaran dari obrolan ini",
+        "description": (
+            "Sumber video: Kreator A https://youtube.com/@kreatora (dengan izin kreator)"
+        ),
+        "rights": [_record()],
+    }
+    base.update(kw)
+    return policy.VideoFacts(**base)
+
+
+def test_policy_clean_shorts_not_blocked():
+    report = policy.evaluate(_facts())
+    assert not report.blocked
+
+
+def test_policy_blocks_missing_credit():
+    assert policy.evaluate(_facts(description="tanpa kredit")).blocked
+
+
+def test_policy_blocks_long_shorts():
+    assert policy.evaluate(_facts(duration_s=200)).blocked
+
+
+def test_policy_blocks_segment_over_creator_limit():
+    report = policy.evaluate(_facts(rights=[_record(max_segment_s=30)]))
+    assert report.blocked
+
+
+def test_policy_longform_needs_commentary():
+    facts = _facts(kind="longform", duration_s=600, narration_s=30, width=1920, height=1080)
+    assert policy.evaluate(facts).blocked
+    facts.narration_s = 200
+    assert not policy.evaluate(facts).blocked
+
+
+def test_policy_blocks_impersonation():
+    assert policy.evaluate(_facts(voice_imitates_real_person=True)).blocked
+
+
+def test_policy_markdown_has_verdict():
+    md = policy.evaluate(_facts()).to_markdown()
+    assert "Cek kebijakan YouTube" in md
+
+
+def test_description_contains_credit_and_disclosure():
+    desc = build_description(summary="Ringkasan", records=[_record()], chapters="0:00 Pembuka")
+    assert "Kreator A" in desc and "text-to-speech" in desc and "0:00 Pembuka" in desc
+
+
+def test_chapters_start_at_zero():
+    text = longform.chapters_text([longform.Chapter(5, "A"), longform.Chapter(70, "B")])
+    assert text.splitlines()[0] == "0:00 Pembuka"
+    assert "1:10 B" in text
+
+
+# --- real ffmpeg ---------------------------------------------------------
+
+
+def _make_clip(path: Path, seconds: float, size: str = "640x360") -> Path:
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error",
+         "-f", "lavfi", "-i", f"testsrc=size={size}:rate=30:duration={seconds}",
+         "-f", "lavfi", "-i", f"sine=frequency=300:duration={seconds}",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)],
+        check=True,
+    )  # fmt: skip
+    return path
+
+
+def _make_wav(path: Path, seconds: float) -> Path:
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", f"sine=frequency=800:duration={seconds}", "-ar", "48000", str(path)],
+        check=True,
+    )  # fmt: skip
+    return path
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg not installed")
+def test_mix_voiceover_real(tmp_path):
+    clip = _make_clip(tmp_path / "c.mp4", 8)
+    a = _make_wav(tmp_path / "a.wav", 2)
+    b = _make_wav(tmp_path / "b.wav", 1.5)
+    out = narration.mix_voiceover(clip, [(a, 0.0), (b, 6.0)], tmp_path / "o.mp4")
+    from autoclip.pipeline import ffmpeg
+
+    info = ffmpeg.probe(out)
+    assert info.has_audio and abs(info.duration_s - 8) < 0.3
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg not installed")
+def test_mix_rejects_narration_longer_than_clip(tmp_path):
+    clip = _make_clip(tmp_path / "c.mp4", 3)
+    a = _make_wav(tmp_path / "a.wav", 5)
+    with pytest.raises(ValueError, match="Persingkat"):
+        narration.mix_voiceover(clip, [(a, 0.0)], tmp_path / "o.mp4")
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg not installed")
+def test_build_longform_real(tmp_path):
+    clips = [_make_clip(tmp_path / f"c{i}.mp4", 4) for i in range(3)]
+    intro = _make_wav(tmp_path / "i.wav", 2)
+    bridges = [_make_wav(tmp_path / f"b{i}.wav", 1) for i in range(2)]
+    outro = _make_wav(tmp_path / "o.wav", 2)
+    result = longform.build_longform(
+        clips, intro=intro, bridges=bridges, outro=outro,
+        output=tmp_path / "long.mp4", work_dir=tmp_path / "w",
+    )  # fmt: skip
+    from autoclip.pipeline import ffmpeg
+
+    info = ffmpeg.probe(result.path)
+    assert (info.width, info.height) == (1920, 1080)
+    assert abs(info.duration_s - result.duration_s) < 0.5
+    assert result.narration_s > 6 and result.original_s > 11
+    assert [c.title for c in result.chapters][0] == "Pembuka"
+    assert len(result.chapters) == 5
+
+
+# --- remote access -------------------------------------------------------
+
+
+def test_pick_tailnet_ip():
+    from autoclip.cuan.remote import TailscaleError, pick_tailnet_ip
+
+    assert pick_tailnet_ip("100.101.102.103\n") == "100.101.102.103"
+    with pytest.raises(TailscaleError):
+        pick_tailnet_ip("192.168.1.5\n")
+
+
+def test_dotenv_supplies_keys(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AUTOCLIP_GOOGLE_TTS_KEY", raising=False)
+    (tmp_path / ".env").write_text('AUTOCLIP_GOOGLE_TTS_KEY="abc123"\nOTHER=x\n')
+    assert config.get_secret(config.GOOGLE_TTS_KEY) == "abc123"
+    import os
+
+    assert "OTHER" not in os.environ
+    monkeypatch.delenv("AUTOCLIP_GOOGLE_TTS_KEY", raising=False)

@@ -44,7 +44,19 @@ async def ingest_youtube(payload: YouTubeIngestIn) -> SourceOut:
     if not ingest.is_youtube_url(payload.url):
         raise HTTPException(status_code=400, detail="That is not a YouTube URL.")
 
-    settings = load_settings().ingest
+    full_settings = load_settings()
+    if not full_settings.cuan.allow_url_ingest:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "message": "Download dari URL dimatikan (URL ingest is disabled).",
+                "hint": (
+                    "Mengunduh dari YouTube melanggar ToS YouTube. Minta file asli dari "
+                    "kreator lalu unggah lewat tombol Upload."
+                ),
+            },
+        )
+    settings = full_settings.ingest
     if payload.cookies_from_browser is not None:
         settings = settings.model_copy(
             update={"cookies_from_browser": payload.cookies_from_browser}

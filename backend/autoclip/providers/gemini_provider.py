@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from .. import retry
 from ..config import GEMINI_DEFAULT_MODEL
 from .base import DetectionConfig, LLMProvider, ProviderError, ProviderStatus
 
@@ -23,8 +24,16 @@ class GeminiProvider(LLMProvider):
     name = "gemini"
     requires_key = True
 
-    def __init__(self, model: str = "", *, api_key: str | None = None, base_url: str | None = None):
+    def __init__(
+        self,
+        model: str = "",
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        fallback_model: str = "",
+    ):
         super().__init__(model or DEFAULT_MODEL, api_key=api_key, base_url=base_url)
+        self.fallback_model = fallback_model
 
     def _client(self):
         try:
@@ -51,18 +60,25 @@ class GeminiProvider(LLMProvider):
             temperature=config.temperature,
             # Gemini enforces JSON natively, which removes most parse failures.
             response_mime_type="application/json",
-            max_output_tokens=8192,
+            # Gemini 3.x models think before answering and that counts against
+            # this limit; 8192 could leave an empty reply on a long window.
+            max_output_tokens=32768,
         )
 
         try:
             # The SDK's async surface has moved between releases; running the
             # sync call in a thread works across all of them and keeps the event
             # loop free.
+            # Retries overload/rate-limit errors with backoff, then the fallback model.
             response = await asyncio.to_thread(
-                client.models.generate_content,
-                model=self.model,
-                contents=user,
-                config=request_config,
+                retry.call_with_fallback,
+                lambda model: (
+                    lambda: client.models.generate_content(
+                        model=model, contents=user, config=request_config
+                    )
+                ),
+                [self.model, self.fallback_model],
+                label="Gemini",
             )
         except Exception as exc:
             raise _translate(exc, self.name, self.model) from exc

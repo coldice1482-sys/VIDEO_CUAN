@@ -77,6 +77,11 @@ def mode(
         "--model",
         help="Ganti model untuk LLM online, mis. gemini-3.5-flash-lite atau claude-opus-5-5.",
     ),
+    fallback_model: str = typer.Option(
+        None,
+        "--fallback-model",
+        help="Model Gemini cadangan saat model utama sibuk (503/429). Isi 'none' untuk mematikan.",
+    ),
 ) -> None:
     """Lihat/ubah mode: offline (Ollama + Piper) atau online (Gemini/Claude + Google TTS)."""
     settings = config.load()
@@ -93,7 +98,10 @@ def mode(
     if model:
         model = model.strip().removeprefix("models/")
         settings.provider(settings.cuan.online_provider).model = model
-    if value or llm or model:
+    if fallback_model is not None:
+        fb = fallback_model.strip().removeprefix("models/")
+        settings.provider("gemini").fallback_model = "" if fb.lower() in ("", "none") else fb
+    if value or llm or model or fallback_model is not None:
         config.save(settings)
     c = settings.cuan
     llm = c.online_provider if c.mode == "online" else c.offline_provider
@@ -101,8 +109,10 @@ def mode(
     tts = "Google Cloud TTS" if c.mode == "online" else "Piper"
     console.print(f"Mode: [bold]{c.mode}[/bold] — LLM: {llm} ({llm_model}), TTS: {tts}")
     if c.online_provider == "gemini":
+        gem = settings.provider("gemini")
         console.print(
-            f"[dim]Transkripsi Gemini juga memakai model {settings.provider('gemini').model}.[/dim]"
+            f"[dim]Transkripsi Gemini juga memakai {gem.model}; "
+            f"cadangan: {gem.fallback_model or 'tidak ada'}.[/dim]"
         )
 
 

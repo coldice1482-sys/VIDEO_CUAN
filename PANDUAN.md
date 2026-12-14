@@ -233,6 +233,12 @@ autoclip config test-secret gemini
 
 Saat menempel di PowerShell tulisannya memang tidak terlihat; klik kanan sekali untuk menempel, lalu Enter. Tool sekarang menolak isi yang bukan API key dan menampilkan pratinjau seperti `AQ.A…M4nA (53 karakter)`. Key Gemini baru dari AI Studio diawali `AQ.` (53 karakter); key lama diawali `AIza` (39 karakter). Keduanya diterima. Key `AQ.` hanya berlaku untuk Gemini, jadi untuk Google TTS dan YouTube Data API buat API key di Google Cloud Console (diawali `AIza`). Kalau `test-secret` bilang kunci dibaca dari `.env`, perbaiki baris `AUTOCLIP_GEMINI_KEY` di file `.env` karena itu menang atas keyring.
 
+Kalau Gemini membalas `503 UNAVAILABLE` (server sibuk) atau `429` (limit), tool otomatis mencoba ulang sampai 5 kali dengan jeda makin lama (sekitar 2, 4, 8, lalu 16 detik). Potongan audio yang sudah berhasil disimpan, jadi menjalankan ulang perintah yang sama tidak mengirimnya lagi. Kamu juga bisa memasang model cadangan, yang dipakai saat model utama terus sibuk:
+
+```powershell
+autoclip cuan mode --fallback-model gemini-3.6-flash
+```
+
 Untuk mencoba Whisper lokal lagi dengan pengaturan paling aman:
 
 ```powershell

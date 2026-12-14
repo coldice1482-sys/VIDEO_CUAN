@@ -652,8 +652,8 @@ def clip(
             progress.stop()
             console.print(f"\n[red]Pipeline failed.[/red] {type(exc).__name__}: {exc}")
             console.print(
-                "[dim]Job ini bisa dilanjutkan: tahap yang sudah selesai tidak diulang. "
-                "Kirim pesan di atas kalau butuh bantuan.[/dim]"
+                "[dim]Kirim pesan di atas kalau butuh bantuan. Menjalankan ulang perintah "
+                "yang sama memakai lagi potongan transkripsi Gemini yang sudah berhasil.[/dim]"
             )
             raise typer.Exit(1) from exc
 

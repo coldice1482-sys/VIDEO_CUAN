@@ -542,3 +542,143 @@ def test_gemini_404_gives_model_hint(tmp_path):
     finally:
         cloud_asr.cut_chunk = original
     assert len(calls) == 1
+
+
+# --- Retry / fallback / chunk cache -----------------------------------------
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    from autoclip import retry
+
+    waits: list[float] = []
+    monkeypatch.setattr(retry, "sleep", waits.append)
+    return waits
+
+
+class _ApiError(Exception):
+    def __init__(self, code: int, msg: str):
+        super().__init__(f"{code} {msg}")
+        self.code = code
+
+
+def test_is_transient_classifies_errors():
+    from autoclip.retry import is_transient
+
+    assert is_transient(_ApiError(503, "UNAVAILABLE high demand"))
+    assert is_transient(_ApiError(429, "RESOURCE_EXHAUSTED"))
+    assert is_transient(RuntimeError("503 UNAVAILABLE. {'error': ...}"))
+    assert not is_transient(_ApiError(404, "NOT_FOUND"))
+    assert not is_transient(RuntimeError("400 INVALID_ARGUMENT"))
+    assert not is_transient(ValueError("bad json"))
+
+
+def test_call_with_retry_backs_off_then_succeeds(no_wait):
+    from autoclip.retry import call_with_retry
+
+    attempts = []
+
+    def flaky():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise _ApiError(503, "UNAVAILABLE")
+        return "ok"
+
+    assert call_with_retry(flaky) == "ok"
+    assert len(attempts) == 3 and len(no_wait) == 2 and no_wait[1] > no_wait[0] * 1.1
+
+
+def test_call_with_retry_does_not_retry_permanent(no_wait):
+    from autoclip.retry import call_with_retry
+
+    with pytest.raises(_ApiError):
+        call_with_retry(lambda: (_ for _ in ()).throw(_ApiError(404, "NOT_FOUND")))
+    assert no_wait == []
+
+
+def test_fallback_model_used_after_retries(no_wait):
+    from autoclip.retry import ATTEMPTS, call_with_fallback
+
+    seen = []
+
+    def make(model):
+        def go():
+            seen.append(model)
+            if model == "main":
+                raise _ApiError(503, "UNAVAILABLE")
+            return model
+
+        return go
+
+    assert call_with_fallback(make, ["main", "backup"]) == "backup"
+    assert seen.count("main") == ATTEMPTS and seen[-1] == "backup"
+
+
+def _fake_cut(monkeypatch):
+    from autoclip.cuan import cloud_asr
+
+    def fake_cut(audio, start, length, out, codec):
+        out.write_bytes(b"x")
+        return out
+
+    monkeypatch.setattr(cloud_asr, "cut_chunk", fake_cut)
+
+
+def test_gemini_chunk_retries_and_caches(monkeypatch, tmp_path, no_wait):
+    import json
+
+    from autoclip.cuan import cloud_asr
+    from autoclip.pipeline.transcribe import TranscriptionError
+
+    _fake_cut(monkeypatch)
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"")
+    ok = json.dumps({"segments": [{"start": 1.0, "end": 3.0, "text": "halo dunia"}]})
+    calls = []
+
+    def second_chunk_down(data):
+        calls.append(1)
+        if len(calls) > 1:
+            raise _ApiError(503, "UNAVAILABLE high demand")
+        return ok
+
+    with pytest.raises(TranscriptionError, match="(?s)bagian 2/2.*sibuk"):
+        cloud_asr.transcribe_gemini(
+            audio, config.Settings(), duration_s=320, call=second_chunk_down
+        )
+    assert len(calls) == 1 + 5  # chunk 1 once, chunk 2 five times
+    assert len(list(cloud_asr._cache_dir(audio).glob("*.json"))) == 1  # only the good chunk
+
+    calls.clear()
+    t = cloud_asr.transcribe_gemini(
+        audio, config.Settings(), duration_s=320, call=lambda d: calls.append(1) or ok
+    )
+    assert len(calls) == 1  # chunk 1 came from the cache
+    assert len(t.words) == 4
+
+
+def test_highlights_fail_loudly_when_every_window_fails():
+    import asyncio
+
+    from autoclip.pipeline import highlights
+    from autoclip.pipeline.transcript import Segment, Transcript, Word
+
+    words = [Word(text=f"w{i}", start=i * 0.5, end=i * 0.5 + 0.4) for i in range(40)]
+    t = Transcript(
+        language="id",
+        model="x",
+        source="x",
+        words=words,
+        segments=[Segment(text="x", start=0, end=20, first_word=0, last_word=39)],
+    )
+
+    class Down:
+        name = "gemini"
+
+        async def detect_highlights(self, window, cfg):
+            raise RuntimeError("503 UNAVAILABLE")
+
+    from autoclip.providers.base import DetectionConfig
+
+    with pytest.raises(highlights.HighlightError, match="Every transcript window failed"):
+        asyncio.run(highlights.detect(t, Down(), DetectionConfig(), job_id="j"))

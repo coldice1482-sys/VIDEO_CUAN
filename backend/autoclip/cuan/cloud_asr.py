@@ -18,6 +18,8 @@ Two engines, chosen by ``cuan.transcription``:
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import logging
 import re
 import tempfile
@@ -26,6 +28,7 @@ from pathlib import Path
 
 import httpx
 
+from .. import retry
 from ..config import (
     GEMINI_DEFAULT_MODEL,
     GOOGLE_STT_KEY,
@@ -182,8 +185,12 @@ def transcribe_gemini(
     cancelled: Callable[[], bool] | None = None,
     call: Callable[[bytes], str] | None = None,
 ) -> Transcript:
-    from ..providers.base import extract_json_object
+    """Transcribe with Gemini in chunks.
 
+    Each chunk is retried with backoff on overload/rate-limit errors, then sent
+    to ``providers.gemini.fallback_model`` if one is set. Finished chunks are
+    cached next to the audio, so resuming a failed job only redoes the rest.
+    """
     if call is None:
         try:
             key = require_secret("gemini", settings)
@@ -197,51 +204,108 @@ def transcribe_gemini(
         from google import genai
 
         client = genai.Client(api_key=key)
-        model = settings.provider("gemini").model or GEMINI_DEFAULT_MODEL
+        gem = settings.provider("gemini")
+        models = [gem.model or GEMINI_DEFAULT_MODEL, gem.fallback_model]
 
-        def call(data: bytes) -> str:
-            return _gemini_call(client, model, data)
+        def send(data: bytes) -> str:
+            return retry.call_with_fallback(
+                lambda model: lambda: _gemini_call(client, model, data),
+                models,
+                label="Gemini transkripsi",
+            )
+    else:
+        injected = call
+
+        def send(data: bytes) -> str:
+            return retry.call_with_retry(lambda: injected(data), label="Gemini transkripsi")
 
     transcript = Transcript(
         language=settings.whisper.language or "id", model="gemini", source="gemini"
     )
     starts = chunk_starts(duration_s, GEMINI_CHUNK_S)
+    cache_dir = _cache_dir(audio)
     with tempfile.TemporaryDirectory() as tmp:
         for i, start in enumerate(starts):
             if cancelled and cancelled():
                 raise TranscriptionError("Transcription cancelled.")
             length = min(GEMINI_CHUNK_S, duration_s - start)
-            piece = cut_chunk(audio, start, length, Path(tmp) / f"c{i}.ogg", codec="opus")
-            last_error: Exception | None = None
-            for _attempt in range(2):
-                try:
-                    raw = call(piece.read_bytes())
-                    payload = extract_json_object(raw)
-                    segments = payload.get("segments") or payload.get("clips") or []
-                    append_segments(transcript, clean_segments(segments, length), start)
-                    last_error = None
-                    break
-                except Exception as exc:  # network, quota, malformed JSON
-                    last_error = exc
-                    log.warning("Gemini transcription chunk %d failed: %s", i, exc)
-                    if _is_model_missing(exc):
-                        break  # retrying the same model id cannot help
-            if last_error is not None:
-                hint = ""
-                if _is_model_missing(last_error):
-                    hint = (
-                        "\nModel Gemini ini tidak tersedia untuk akunmu. Ganti modelnya: "
-                        f"`autoclip cuan mode online --llm gemini --model {GEMINI_DEFAULT_MODEL}`"
-                    )
-                raise TranscriptionError(
-                    f"Gemini gagal mentranskripsi bagian {i + 1}/{len(starts)}: {last_error}{hint}"
-                ) from last_error
+            cached = cache_dir / f"{i:03d}-{start:.0f}-{length:.0f}.json"
+            segments = _read_cache(cached)
+            if segments is None:
+                piece = cut_chunk(audio, start, length, Path(tmp) / f"c{i}.ogg", codec="opus")
+                segments = _transcribe_chunk(send, piece.read_bytes(), length, i, len(starts))
+                _write_cache(cached, segments)
+            append_segments(transcript, segments, start)
             if on_progress:
                 on_progress((i + 1) / len(starts))
 
     if not transcript.words:
         raise TranscriptionError("Gemini tidak menemukan ucapan di audio ini.")
     return transcript
+
+
+def _transcribe_chunk(
+    send: Callable[[bytes], str], data: bytes, length: float, i: int, total: int
+) -> list[tuple[float, float, str]]:
+    from ..providers.base import extract_json_object
+
+    last_error: Exception | None = None
+    for _attempt in range(2):  # a second try only for malformed JSON
+        try:
+            payload = extract_json_object(send(data))
+            raw = payload.get("segments") or payload.get("clips") or []
+            return clean_segments(raw, length)
+        except Exception as exc:
+            last_error = exc
+            log.warning("Gemini transcription chunk %d failed: %s", i, exc)
+            if _is_model_missing(exc) or retry.is_transient(exc):
+                break  # already retried with backoff, or retrying cannot help
+    hint = ""
+    if _is_model_missing(last_error):
+        hint = (
+            "\nModel Gemini ini tidak tersedia untuk akunmu. Ganti modelnya: "
+            f"`autoclip cuan mode online --llm gemini --model {GEMINI_DEFAULT_MODEL}`"
+        )
+    elif last_error is not None and retry.is_transient(last_error):
+        hint = (
+            "\nServer Gemini sedang sibuk/limit walau sudah dicoba ulang beberapa kali. "
+            "Tunggu beberapa menit lalu jalankan perintah yang sama lagi; bagian yang sudah "
+            "berhasil disimpan dan tidak dikirim ulang. Bisa juga pasang model cadangan: "
+            "`autoclip cuan mode --fallback-model gemini-3.6-flash`"
+        )
+    raise TranscriptionError(
+        f"Gemini gagal mentranskripsi bagian {i + 1}/{total}: {last_error}{hint}"
+    ) from last_error
+
+
+def _cache_dir(audio: Path) -> Path:
+    """Chunk cache keyed by the audio's content, so a new job for the same video reuses it."""
+    from .. import paths
+
+    digest = hashlib.sha1()
+    try:
+        with audio.open("rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        digest.update(str(audio).encode())
+    return paths.root() / "cache" / "gemini_asr" / digest.hexdigest()[:20]
+
+
+def _read_cache(path: Path) -> list[tuple[float, float, str]] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return [(float(a), float(b), str(t)) for a, b, t in data]
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _write_cache(path: Path, segments: list[tuple[float, float, str]]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(segments, ensure_ascii=False), encoding="utf-8")
+    except OSError as exc:  # caching is an optimisation only
+        log.debug("Could not cache Gemini chunk: %s", exc)
 
 
 # --------------------------------------------------------------------------

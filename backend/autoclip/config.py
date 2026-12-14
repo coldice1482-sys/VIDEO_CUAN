@@ -172,6 +172,9 @@ class ProviderSettings(BaseModel):
     """Per-provider configuration. The API key itself is never stored here."""
 
     model: str = ""
+    #: Tried after ``model`` keeps failing with overload / rate-limit errors
+    #: (Gemini only for now). Empty means no fallback.
+    fallback_model: str = ""
     #: Only meaningful for the OpenAI-compatible provider. Pointing this at
     #: OpenRouter, Groq, DeepSeek, or a local LM Studio server is the supported
     #: way to use any other vendor.

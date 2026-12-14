@@ -139,6 +139,7 @@ async def detect(
     semaphore = asyncio.Semaphore(concurrency)
     completed = 0
     lock = asyncio.Lock()
+    errors: list[Exception] = []
 
     async def run_window(window: TranscriptWindow) -> list[ClipCandidate]:
         nonlocal completed
@@ -154,6 +155,7 @@ async def detect(
                     window.last_word,
                     exc,
                 )
+                errors.append(exc)
                 candidates = []
             async with lock:
                 completed += 1
@@ -164,7 +166,18 @@ async def detect(
     results = await asyncio.gather(*(run_window(w) for w in windows))
     candidates = [c for group in results for c in group]
 
+    if not candidates and errors and len(errors) == len(windows):
+        raise HighlightError(
+            f"Every transcript window failed at the LLM ({len(errors)} of {len(windows)}). "
+            f"First error: {errors[0]}"
+        ) from errors[0]
     if not candidates:
+        log.warning(
+            "No candidates from %d window(s); transcript has %d words. %d window(s) failed.",
+            len(windows),
+            len(transcript.words),
+            len(errors),
+        )
         raise HighlightError(
             "No clips were found. This can mean the video genuinely has no "
             "self-contained highlights, or that the model struggled with the "

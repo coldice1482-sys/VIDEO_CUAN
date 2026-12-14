@@ -12,6 +12,7 @@ buys back the clips that live on the seams.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from collections.abc import Callable
 
@@ -132,6 +133,10 @@ async def detect(
     windows = build_windows(transcript)
     if not windows:
         raise HighlightError("The transcript is empty, so there is nothing to clip.")
+
+    if provider.name == "ollama" and config.prompt_version == "highlight_v1":
+        # Small local models copy the long prompt's example; give them a short one.
+        config = dataclasses.replace(config, prompt_version="highlight_small_v1")
 
     log.info("Detecting highlights across %d window(s) with %s.", len(windows), provider.name)
 

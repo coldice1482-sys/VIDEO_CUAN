@@ -771,3 +771,57 @@ def test_stretched_gemini_timestamps_are_rescaled():
     assert segs[1][0] == pytest.approx(262 * 300 / 435)
     assert segs[-1][1] == pytest.approx(300.0)
     assert clean_segments([{"start": 1, "end": 2, "text": "ok"}], 300.0) == [(1.0, 2.0, "ok")]
+
+
+def test_copied_prompt_example_is_blanked():
+    from autoclip.providers.base import EXAMPLE_REASONS, EXAMPLE_TITLES, _is_example_text
+
+    assert _is_example_text(
+        "Contrarian opener, names the specific failure point, closes on a quotable rule.",
+        EXAMPLE_REASONS,
+    )
+    assert _is_example_text("why most agencies die at 10 clients", EXAMPLE_TITLES)
+    assert _is_example_text("<title>", EXAMPLE_TITLES)
+    assert not _is_example_text("Rahasia warung kopi bertahan 20 tahun", EXAMPLE_TITLES)
+
+
+def test_end_snaps_to_pause_without_punctuation():
+    from autoclip.pipeline import boundaries
+    from autoclip.pipeline.transcript import Transcript, Word
+
+    words, t = [], 0.0
+    for i in range(40):
+        words.append(Word(text=f"kata{i}", start=t, end=t + 0.3))
+        t += 0.35 + (1.0 if i == 24 else 0.0)  # a long pause after word 24
+    tr = Transcript(language="id", model="x", source="x", words=words, segments=[])
+    assert boundaries.snap_end_to_sentence(tr, 20) == 24
+    assert boundaries.snap_start_to_sentence(tr, 28) == 25
+
+
+def test_ollama_gets_the_short_prompt():
+    import asyncio
+
+    from autoclip.pipeline import highlights
+    from autoclip.pipeline.transcript import Segment, Transcript, Word
+    from autoclip.providers.base import ClipCandidates, DetectionConfig
+
+    words = [Word(text=f"w{i}.", start=i * 0.5, end=i * 0.5 + 0.4) for i in range(80)]
+    t = Transcript(
+        language="id",
+        model="x",
+        source="x",
+        words=words,
+        segments=[Segment(text="x", start=0, end=40, first_word=0, last_word=79)],
+    )
+    seen = []
+
+    class Small:
+        name = "ollama"
+
+        async def detect_highlights(self, window, cfg):
+            seen.append(cfg.prompt_version)
+            return ClipCandidates(clips=[])
+
+    with pytest.raises(highlights.HighlightError):
+        asyncio.run(highlights.detect(t, Small(), DetectionConfig(), job_id="j"))
+    assert seen and set(seen) == {"highlight_small_v1"}

@@ -27,6 +27,17 @@ log = logging.getLogger(__name__)
 #: How many words either side of the model's guess we'll search for a boundary.
 SENTENCE_SEARCH_WORDS = 12
 
+#: When no punctuation is near (Whisper on Indonesian often leaves it out), a
+#: pause at least this long between two words counts as a sentence break, and
+#: is searched for this many words either side.
+PAUSE_BREAK_S = 0.45
+PAUSE_SEARCH_WORDS = 30
+
+
+def _pause_after(transcript: Transcript, index: int) -> float:
+    return transcript.pause_before(index + 1)
+
+
 #: Fallback padding when no silence is measurable near the boundary.
 FALLBACK_LEAD_S = 0.25
 FALLBACK_TAIL_S = 0.35
@@ -129,6 +140,13 @@ def snap_start_to_sentence(transcript: Transcript, index: int) -> int:
             if transcript.words[candidate - 1].ends_sentence:
                 return candidate
 
+    for offset in range(PAUSE_SEARCH_WORDS + 1):
+        for candidate in (index - offset, index + offset):
+            if 0 < candidate < len(transcript.words) and (
+                transcript.pause_before(candidate) >= PAUSE_BREAK_S
+            ):
+                return candidate
+
     return index
 
 
@@ -149,6 +167,11 @@ def snap_end_to_sentence(transcript: Transcript, index: int) -> int:
             if candidate < 0:
                 continue
             if transcript.words[candidate].ends_sentence:
+                return candidate
+
+    for offset in range(PAUSE_SEARCH_WORDS + 1):
+        for candidate in (index + offset, index - offset):
+            if 0 <= candidate < last_index and _pause_after(transcript, candidate) >= PAUSE_BREAK_S:
                 return candidate
 
     return index
@@ -181,21 +204,25 @@ def _clamp_duration(
                 end_word = candidate
                 break
         else:
-            # No sentence boundary fits — the speaker is running long without
-            # punctuation. Take the last word that fits rather than dropping it.
-            for candidate in range(end_word, start_word, -1):
-                if duration_at(candidate) <= max_duration_s:
-                    end_word = candidate
-                    break
-            else:
+            # No punctuation fits — the speaker runs on without it. Prefer the
+            # last pause that fits, then any word, rather than dropping the clip.
+            fitting = [
+                c for c in range(end_word, start_word, -1) if duration_at(c) <= max_duration_s
+            ]
+            if not fitting:
                 return None
+            paused = [c for c in fitting if _pause_after(transcript, c) >= PAUSE_BREAK_S]
+            end_word = paused[0] if paused else fitting[0]
 
     if duration_at(end_word) < min_duration_s:
         last_index = len(transcript.words) - 1
         for candidate in range(end_word + 1, last_index + 1):
             if duration_at(candidate) > max_duration_s:
                 break
-            if transcript.words[candidate].ends_sentence:
+            if (
+                transcript.words[candidate].ends_sentence
+                or _pause_after(transcript, candidate) >= PAUSE_BREAK_S
+            ):
                 end_word = candidate
                 if duration_at(end_word) >= min_duration_s:
                     break

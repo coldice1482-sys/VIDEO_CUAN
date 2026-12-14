@@ -200,6 +200,14 @@ class LLMProvider(ABC):
 
         cleaned: list[ClipCandidate] = []
         for candidate in candidates.clips:
+            # Small models copy the prompt's example text instead of writing their
+            # own. Blank those fields so the clip falls back to transcript text.
+            if _is_example_text(candidate.title, EXAMPLE_TITLES):
+                candidate.title = ""
+            if _is_example_text(candidate.reason, EXAMPLE_REASONS):
+                candidate.reason = ""
+            if _is_example_text(candidate.hook, EXAMPLE_HOOKS):
+                candidate.hook = ""
             start = max(window.first_word, min(candidate.start_word_index, window.last_word))
             end = max(window.first_word, min(candidate.end_word_index, window.last_word))
             if end <= start:
@@ -210,6 +218,29 @@ class LLMProvider(ABC):
             cleaned.append(candidate)
 
         return ClipCandidates(clips=cleaned)
+
+
+#: Text that appears in the prompt files as an example. A reply that repeats it
+#: was copied, not written.
+EXAMPLE_TITLES = ("Why most agencies die at 10 clients", "Discussion about agency growth")
+EXAMPLE_HOOKS = ("Nobody tells you this about scaling",)
+EXAMPLE_REASONS = (
+    "Contrarian opener, names the specific failure point, closes on a quotable rule.",
+    "one sentence explaining why this exact part is interesting",
+)
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _is_example_text(value: str, examples: tuple[str, ...]) -> bool:
+    got = _norm(value or "")
+    if not got:
+        return False
+    if got.startswith("<") or got in ("title", "reason", "first words", "one sentence"):
+        return True
+    return any(got == _norm(e) or (len(got) > 20 and _norm(e) in got) for e in examples)
 
 
 # --------------------------------------------------------------------------

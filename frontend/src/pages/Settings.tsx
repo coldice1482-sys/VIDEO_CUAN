@@ -4,10 +4,10 @@ import { api, type ProviderStatus, type Settings as SettingsData, type SystemSta
 import { ErrorNote } from '../components/ErrorNote'
 
 const SECRET_LABELS: Record<string, string> = {
-  anthropic: 'Anthropic API key',
-  openai: 'OpenAI-compatible API key',
-  gemini: 'Google Gemini API key',
-  huggingface_token: 'HuggingFace token',
+  anthropic: 'API key Anthropic (Claude)',
+  openai: 'API key kompatibel OpenAI',
+  gemini: 'API key Google Gemini',
+  huggingface_token: 'Token HuggingFace',
 }
 
 export function Settings() {
@@ -36,19 +36,19 @@ export function Settings() {
     }
   }
 
-  if (!settings) return <p className="pt-24 text-sm text-ink-500">Loading…</p>
+  if (!settings) return <p className="pt-24 text-sm text-ink-500">Memuat…</p>
 
   return (
     <div className="max-w-4xl pt-14">
       <div className="rise flex items-baseline justify-between border-b border-ink-800 pb-5">
         <h1 className="font-display text-[clamp(2rem,4vw,3rem)] leading-none text-ink-100">
-          Settings
+          Pengaturan
         </h1>
         <span
           className="text-xs text-signal-good transition-opacity duration-300"
           style={{ opacity: saved ? 1 : 0 }}
         >
-          saved
+          tersimpan
         </span>
       </div>
 
@@ -60,14 +60,14 @@ export function Settings() {
 
       {settings.insecure_secret_storage && (
         <p className="mt-6 border-l-2 border-sodium-600 pl-4 text-sm leading-relaxed text-ink-300">
-          No OS keyring is available on this machine, so API keys are stored in plain text
-          in <code className="text-ink-200">config.json</code>. On headless Linux, installing
+          Keyring OS tidak tersedia di komputer ini, jadi API key disimpan sebagai teks biasa
+          di <code className="text-ink-200">config.json</code>. On headless Linux, installing
           a Secret Service provider or <code className="text-ink-200">keyrings.alt</code>{' '}
           fixes this.
         </p>
       )}
 
-      <Section title="AI provider" note="Which model picks the clips.">
+      <Section title="Penyedia AI" note="Model yang memilih klip.">
         <div className="space-y-1">
           {providers.map((provider) => (
             <button
@@ -85,7 +85,7 @@ export function Settings() {
                 <span
                   className={`text-xs ${provider.available ? 'text-signal-good' : 'text-ink-500'}`}
                 >
-                  {provider.available ? 'reachable' : provider.detail || 'unavailable'}
+                  {provider.available ? 'terhubung' : provider.detail || 'tidak tersedia'}
                 </span>
               </div>
               {provider.models.length > 0 && (
@@ -115,7 +115,7 @@ export function Settings() {
           />
           <Field
             label="Base URL"
-            hint="Point at OpenRouter, Groq, DeepSeek, or a local server."
+            hint="Arahkan ke OpenRouter, Groq, DeepSeek, atau server lokal."
             value={settings.providers[settings.active_provider]?.base_url ?? ''}
             placeholder="https://…"
             onCommit={(value) =>
@@ -132,7 +132,7 @@ export function Settings() {
         </div>
       </Section>
 
-      <Section title="Keys" note="Stored in your OS keyring. Never sent anywhere but the provider.">
+      <Section title="API key" note="Disimpan di keyring Windows. Hanya dikirim ke penyedianya.">
         <div className="space-y-4">
           {Object.entries(SECRET_LABELS).map(([key, label]) => (
             <SecretField
@@ -147,7 +147,7 @@ export function Settings() {
         </div>
       </Section>
 
-      <Section title="Transcription">
+      <Section title="Transkripsi">
         <div className="grid gap-5 sm:grid-cols-2">
           <Select
             label="Whisper model"
@@ -156,8 +156,8 @@ export function Settings() {
             options={['tiny', 'base', 'small', 'medium', 'large-v3']}
           />
           <Field
-            label="Language"
-            hint="Leave empty to detect automatically."
+            label="Bahasa"
+            hint="id = Indonesia. Kosongkan untuk deteksi otomatis."
             value={settings.whisper.language}
             placeholder="auto"
             onCommit={(value) => patch({ whisper: { ...settings.whisper, language: value } })}
@@ -175,10 +175,10 @@ export function Settings() {
             className="mt-0.5 size-4 accent-sodium-500"
           />
           <span>
-            Identify speakers
+            Kenali pembicara
             {!system?.diarization_available && (
               <span className="mt-1 block text-xs text-ink-500">
-                Needs the diarization extra:{' '}
+                Butuh paket tambahan diarization:{' '}
                 <code className="text-ink-300">uv pip install &apos;autoclip[diarization]&apos;</code>
               </span>
             )}
@@ -186,51 +186,51 @@ export function Settings() {
         </label>
       </Section>
 
-      <Section title="Clips">
+      <Section title="Klip">
         <div className="grid gap-5 sm:grid-cols-3">
           <NumberField
-            label="Min length (s)"
+            label="Durasi min. (detik)"
             value={settings.clips.min_duration_s}
             onCommit={(value) => patch({ clips: { ...settings.clips, min_duration_s: value } })}
           />
           <NumberField
-            label="Max length (s)"
+            label="Durasi maks. (detik)"
             value={settings.clips.max_duration_s}
             onCommit={(value) => patch({ clips: { ...settings.clips, max_duration_s: value } })}
           />
           <NumberField
-            label="Max clips"
+            label="Jumlah klip maks."
             value={settings.clips.max_clips}
             onCommit={(value) => patch({ clips: { ...settings.clips, max_clips: value } })}
           />
         </div>
       </Section>
 
-      <Section title="Ingest">
+      <Section title="Sumber video">
         <div className="grid gap-5 sm:grid-cols-2">
           <Select
-            label="YouTube cookies from"
-            hint="YouTube blocks most anonymous downloads. Sign in in that browser and close it before downloading."
+            label="Cookie YouTube dari"
+            hint="Hanya untuk video milikmu/berizin. Unduh dari YouTube nonaktif secara default."
             value={settings.ingest.cookies_from_browser}
             onChange={(value) =>
               patch({ ingest: { ...settings.ingest, cookies_from_browser: value } })
             }
             options={['', 'chrome', 'firefox', 'edge', 'brave', 'chromium', 'safari']}
-            labels={{ '': 'None' }}
+            labels={{ '': 'Tidak ada' }}
           />
         </div>
       </Section>
 
-      <Section title="Export">
+      <Section title="Ekspor">
         <div className="grid gap-5 sm:grid-cols-2">
           <Select
-            label="Default ratio"
+            label="Rasio default"
             value={settings.export.ratio}
             onChange={(value) => patch({ export: { ...settings.export, ratio: value } })}
             options={['9:16', '1:1', '16:9']}
           />
           <NumberField
-            label="Loudness target (LUFS)"
+            label="Target kekerasan suara (LUFS)"
             value={settings.export.loudness_lufs}
             onCommit={(value) => patch({ export: { ...settings.export, loudness_lufs: value } })}
           />
@@ -248,11 +248,11 @@ export function Settings() {
             className="mt-0.5 size-4 accent-sodium-500"
           />
           <span>
-            Use GPU encoding when available
+            Pakai encoding GPU kalau tersedia
             {system && !system.nvenc_works && (
               <span className="mt-1 block text-xs text-ink-500">
-                Not usable on this machine — exports will use the CPU encoder. Same quality,
-                slower.
+                Tidak bisa dipakai di komputer ini — ekspor memakai CPU. Kualitas sama,
+                lebih lambat.
               </span>
             )}
           </span>
@@ -265,21 +265,21 @@ export function Settings() {
             onChange={(e) => patch({ export: { ...settings.export, write_srt: e.target.checked } })}
             className="size-4 accent-sodium-500"
           />
-          Also write an .srt sidecar
+          Simpan juga file subtitle .srt
         </label>
       </Section>
 
       {system && (
-        <Section title="This machine">
+        <Section title="Komputer ini">
           <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
-            <Row label="Platform" value={system.platform} />
+            <Row label="Sistem" value={system.platform} />
             <Row label="Python" value={system.python_version} />
-            <Row label="ffmpeg" value={system.ffmpeg_version ?? 'not found'} />
-            <Row label="Acceleration" value={system.accel.toUpperCase()} />
-            <Row label="Device" value={system.gpu_name ?? '—'} />
+            <Row label="ffmpeg" value={system.ffmpeg_version ?? 'tidak ditemukan'} />
+            <Row label="Akselerasi" value={system.accel.toUpperCase()} />
+            <Row label="Perangkat" value={system.gpu_name ?? '—'} />
             <Row label="Whisper compute" value={system.compute_type} />
-            <Row label="GPU encode" value={system.nvenc_works ? 'available' : 'unavailable'} />
-            <Row label="Captions" value={system.has_libass ? 'libass present' : 'libass missing'} />
+            <Row label="GPU encode" value={system.nvenc_works ? 'tersedia' : 'tidak tersedia'} />
+            <Row label="Subtitle" value={system.has_libass ? 'libass ada' : 'libass tidak ada'} />
           </dl>
         </Section>
       )}
@@ -467,18 +467,18 @@ function SecretField({
           type="password"
           className="field mt-1 text-sm"
           value={value}
-          placeholder={present ? '••••••••••••' : 'paste to add'}
+          placeholder={present ? '••••••••••••' : 'tempel untuk menambah'}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && save()}
           autoComplete="off"
         />
       </label>
       <button onClick={save} disabled={!value.trim() || busy} className="btn btn-ghost">
-        Save
+        Simpan
       </button>
       {present && (
         <button onClick={remove} disabled={busy} className="btn btn-quiet">
-          Remove
+          Hapus
         </button>
       )}
     </div>

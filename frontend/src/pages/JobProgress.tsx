@@ -7,12 +7,12 @@ import { useJobStream } from '../useJobStream'
 
 /** Stage order and labels, mirroring autoclip.pipeline.Stage. */
 const STAGES = [
-  { key: 'prepare', label: 'Prepare', note: 'Extracting audio and thumbnails' },
-  { key: 'transcribe', label: 'Transcribe', note: 'Word-level timing' },
-  { key: 'highlights', label: 'Highlights', note: 'Choosing the moments worth cutting' },
-  { key: 'reframe', label: 'Reframe', note: 'Tracking the speaker into vertical' },
-  { key: 'captions', label: 'Captions', note: 'Building subtitle timing' },
-  { key: 'export', label: 'Export', note: 'Rendering clips' },
+  { key: 'prepare', label: 'Persiapan', note: 'Mengambil audio dan thumbnail' },
+  { key: 'transcribe', label: 'Transkripsi', note: 'Waktu per kata' },
+  { key: 'highlights', label: 'Momen terbaik', note: 'Memilih momen yang layak dipotong' },
+  { key: 'reframe', label: 'Bingkai ulang', note: 'Mengikuti pembicara ke format vertikal' },
+  { key: 'captions', label: 'Subtitle', note: 'Menyusun waktu subtitle' },
+  { key: 'export', label: 'Ekspor', note: 'Merender klip' },
 ] as const
 
 export function JobProgress() {
@@ -31,7 +31,7 @@ export function JobProgress() {
   }, [job?.status, job?.id, navigate])
 
   if (!job) {
-    return <p className="pt-24 text-sm text-ink-500">Loading…</p>
+    return <p className="pt-24 text-sm text-ink-500">Memuat…</p>
   }
 
   const activeIndex = STAGES.findIndex((s) => s.key === job.current_stage)
@@ -65,7 +65,7 @@ export function JobProgress() {
         <div className="min-w-0">
           <p className="eyebrow">{job.status}</p>
           <h1 className="mt-2 max-w-3xl truncate font-display text-[clamp(1.75rem,4vw,3rem)] leading-tight text-ink-100">
-            {job.source?.title || 'Untitled'}
+            {job.source?.title || 'Tanpa judul'}
           </h1>
           {job.source && (
             <p className="numeric mt-2 text-xs text-ink-500">
@@ -83,17 +83,17 @@ export function JobProgress() {
           </span>
           {(job.status === 'running' || job.status === 'queued') && (
             <button onClick={cancel} disabled={cancelling} className="btn btn-ghost">
-              {cancelling ? 'Cancelling…' : 'Cancel'}
+              {cancelling ? 'Membatalkan…' : 'Batalkan'}
             </button>
           )}
           {(job.status === 'failed' || job.status === 'cancelled') && (
             <button onClick={retry} className="btn btn-primary">
-              Retry
+              Coba lagi
             </button>
           )}
           {job.status === 'done' && (
             <button onClick={() => navigate(`/jobs/${job.id}/clips`)} className="btn btn-primary">
-              Review clips
+              Lihat klip
             </button>
           )}
         </div>
@@ -103,7 +103,7 @@ export function JobProgress() {
         <div className="mt-8 max-w-3xl">
           <ErrorNote error={new Error(job.error)} />
           <p className="mt-3 text-xs text-ink-500">
-            Retrying resumes from the stage that failed — finished stages are not redone.
+            Coba lagi melanjutkan dari tahap yang gagal — tahap yang sudah selesai tidak diulang.
           </p>
         </div>
       )}

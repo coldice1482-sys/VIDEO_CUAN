@@ -60,11 +60,11 @@ export function Ingest() {
       {/* Masthead. Left-aligned and asymmetric — the field is the subject, not
           a centred hero card. */}
       <div className="rise max-w-3xl">
-        <p className="eyebrow">Local · No accounts · No watermarks</p>
+        <p className="eyebrow">Lokal · Tanpa akun · Tanpa watermark</p>
         <h1 className="mt-5 font-display text-[clamp(2.75rem,7vw,5.5rem)] leading-[0.95] text-ink-100">
-          Long video in.
+          Video panjang masuk.
           <br />
-          <span className="italic text-sodium-500">Shorts</span> out.
+          <span className="italic text-sodium-500">Shorts</span> keluar.
         </h1>
       </div>
 
@@ -73,7 +73,7 @@ export function Ingest() {
         <section className="rise" style={{ animationDelay: '90ms' }}>
           <form onSubmit={submitUrl}>
             <label htmlFor="url" className="eyebrow">
-              Paste a link
+              Tempel link
             </label>
             <div className="mt-3 flex items-end gap-4">
               <input
@@ -91,13 +91,13 @@ export function Ingest() {
                 className="btn btn-primary shrink-0"
                 disabled={busy !== null || !url.trim()}
               >
-                {busy === 'url' ? 'Fetching…' : 'Start'}
+                {busy === 'url' ? 'Mengambil…' : 'Mulai'}
               </button>
             </div>
           </form>
 
           <p className="mt-3 text-xs leading-relaxed text-ink-500">
-            Only download video you own or have the rights to process.
+            Hanya unduh video milikmu atau yang sudah kamu dapat izinnya.
           </p>
 
           <AdvancedOptions
@@ -111,7 +111,7 @@ export function Ingest() {
 
         {/* Upload */}
         <section className="rise" style={{ animationDelay: '160ms' }}>
-          <p className="eyebrow">Or drop a file</p>
+          <p className="eyebrow">Atau seret file ke sini</p>
           <div
             onDragOver={(e) => {
               e.preventDefault()
@@ -138,7 +138,7 @@ export function Ingest() {
             }}
           >
             <span className="font-display text-2xl text-ink-200">
-              {busy === 'file' ? 'Uploading…' : 'Drop video or audio'}
+              {busy === 'file' ? 'Mengunggah…' : 'Taruh video atau audio'}
             </span>
             <span className="text-xs text-ink-500">mp4 · mov · mkv · webm · mp3 · wav · m4a</span>
           </div>
@@ -164,10 +164,10 @@ export function Ingest() {
 
       {providers.length > 0 && !usableProvider && (
         <p className="mt-10 max-w-3xl border-l-2 border-sodium-600 pl-4 text-sm text-ink-300">
-          No AI provider is reachable yet, so clip selection will fail. Add an API key or
-          start Ollama in{' '}
+          Belum ada penyedia AI yang bisa dihubungi, jadi pemilihan klip akan gagal. Isi API key atau
+          nyalakan Ollama di{' '}
           <a href="/settings" className="text-sodium-500 underline underline-offset-4">
-            Settings
+            Pengaturan
           </a>
           .
         </p>
@@ -204,7 +204,7 @@ function AdvancedOptions({
         >
           ›
         </span>
-        {open ? 'Hide options' : 'Options'}
+        {open ? 'Sembunyikan opsi' : 'Opsi'}
       </button>
 
       {/* grid-template-rows rather than height, so the reveal animates without
@@ -216,11 +216,11 @@ function AdvancedOptions({
         <div className="overflow-hidden">
           <div className="grid gap-x-8 gap-y-5 pt-5 sm:grid-cols-2">
             <Selector
-              label="Provider"
+              label="Penyedia AI"
               value={overrides.provider ?? ''}
               onChange={(v) => set('provider', v || undefined)}
               options={[
-                { value: '', label: 'Use default' },
+                { value: '', label: 'Pakai default' },
                 ...providers.map((p) => ({
                   value: p.name,
                   label: p.available ? p.name : `${p.name} — unavailable`,
@@ -233,16 +233,16 @@ function AdvancedOptions({
               value={overrides.whisper_model ?? ''}
               onChange={(v) => set('whisper_model', v || undefined)}
               options={[
-                { value: '', label: 'Use default' },
-                { value: 'tiny', label: 'tiny — fastest, roughest' },
+                { value: '', label: 'Pakai default' },
+                { value: 'tiny', label: 'tiny — tercepat, paling kasar' },
                 { value: 'base', label: 'base' },
-                { value: 'small', label: 'small — balanced' },
+                { value: 'small', label: 'small — seimbang' },
                 { value: 'medium', label: 'medium' },
-                { value: 'large-v3', label: 'large-v3 — slowest, best' },
+                { value: 'large-v3', label: 'large-v3 — paling lambat, terbaik' },
               ]}
             />
             <NumberField
-              label="Max clips"
+              label="Jumlah klip maks."
               value={overrides.max_clips}
               placeholder="10"
               min={1}
@@ -251,7 +251,7 @@ function AdvancedOptions({
             />
             <div className="grid grid-cols-2 gap-4">
               <NumberField
-                label="Min length (s)"
+                label="Durasi min. (detik)"
                 value={overrides.min_duration_s}
                 placeholder="20"
                 min={5}
@@ -259,7 +259,7 @@ function AdvancedOptions({
                 onChange={(v) => set('min_duration_s', v)}
               />
               <NumberField
-                label="Max length (s)"
+                label="Durasi maks. (detik)"
                 value={overrides.max_duration_s}
                 placeholder="90"
                 min={5}
@@ -274,7 +274,7 @@ function AdvancedOptions({
                 onChange={(e) => set('diarization', e.target.checked || undefined)}
                 className="size-4 accent-sodium-500"
               />
-              Multiple speakers — label who is talking, and cut to them
+              Banyak pembicara — tandai siapa yang bicara dan fokus ke dia
             </label>
           </div>
         </div>
@@ -354,7 +354,7 @@ function RecentJobs({ jobs }: { jobs: Job[] }) {
   return (
     <section className="rise mt-24" style={{ animationDelay: '240ms' }}>
       <div className="flex items-baseline justify-between border-b border-ink-800 pb-3">
-        <h2 className="eyebrow">Recent</h2>
+        <h2 className="eyebrow">Terbaru</h2>
         <span className="numeric text-xs text-ink-600">{jobs.length}</span>
       </div>
 
@@ -366,7 +366,7 @@ function RecentJobs({ jobs }: { jobs: Job[] }) {
               className="group grid grid-cols-[1fr_auto] items-baseline gap-4 border-b border-ink-850 py-4 transition-colors duration-200 hover:bg-ink-850/40 sm:grid-cols-[1fr_7rem_6rem_5rem]"
             >
               <span className="truncate text-[0.9375rem] text-ink-200 group-hover:text-ink-100">
-                {job.source?.title || 'Untitled'}
+                {job.source?.title || 'Tanpa judul'}
               </span>
               <span className="numeric hidden text-xs text-ink-500 sm:block">
                 {job.source ? formatDuration(job.source.duration_s) : '—'}

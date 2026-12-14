@@ -21,7 +21,7 @@ export function ErrorNote({
       <div className="flex items-start justify-between gap-4">
         <p className="text-sm font-medium text-ink-100">{error.message}</p>
         {onDismiss && (
-          <button onClick={onDismiss} className="btn btn-quiet shrink-0" aria-label="Dismiss">
+          <button onClick={onDismiss} className="btn btn-quiet shrink-0" aria-label="Tutup">
             ✕
           </button>
         )}

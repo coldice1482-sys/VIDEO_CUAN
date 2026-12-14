@@ -28,9 +28,9 @@ export function App() {
 
           <nav className="flex items-baseline gap-6">
             <TopLink to="/" end>
-              New
+              Baru
             </TopLink>
-            <TopLink to="/settings">Settings</TopLink>
+            <TopLink to="/settings">Pengaturan</TopLink>
           </nav>
 
           <div className="ml-auto flex items-baseline gap-5">
@@ -90,9 +90,9 @@ function SystemBadge({ system }: { system: SystemStatus }) {
       </span>
       <span
         className={system.ready ? 'text-ink-400' : 'text-signal-bad'}
-        title={system.ready ? 'All required components present' : 'Run autoclip doctor'}
+        title={system.ready ? 'Semua komponen siap' : 'Jalankan autoclip doctor'}
       >
-        {system.ready ? 'ready' : 'not ready'}
+        {system.ready ? 'siap' : 'belum siap'}
       </span>
     </div>
   )

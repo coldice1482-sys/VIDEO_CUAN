@@ -737,3 +737,23 @@ def test_timeout_errors_are_transient():
     from autoclip.retry import is_transient
 
     assert is_transient(httpx.ReadTimeout("read timed out"))
+
+
+def test_indonesian_is_the_default_language(tmp_path, monkeypatch):
+    import json
+
+    from autoclip import paths
+    from autoclip.providers import detection_config
+    from autoclip.providers.base import render_window_prompt
+
+    assert config.Settings().whisper.language == "id"
+    paths.ensure_layout()
+    paths.config_path().write_text(json.dumps({"whisper": {"language": ""}}), encoding="utf-8")
+    s = config.load()
+    assert s.whisper.language == "id"
+
+    class W:
+        first_word, last_word, speakers, text = 0, 1, [], "[0]halo [1]semua"
+
+    prompt = render_window_prompt(W(), detection_config(s))
+    assert "Write `title` and `reason` in Indonesian" in prompt

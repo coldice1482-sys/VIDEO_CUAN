@@ -237,8 +237,17 @@ def render_window_prompt(window: TranscriptWindow, config: DetectionConfig) -> s
             f"({', '.join(window.speakers)}); speaker labels are shown inline.\n"
         )
 
+    language_note = ""
+    if config.language:
+        name = LANGUAGE_NAMES.get(config.language, config.language)
+        language_note = (
+            f"The audience speaks {name}. Write `title` and `reason` in {name} "
+            f"(natural, everyday {name}, not a translation). Keep `hook` verbatim.\n"
+        )
+
     return (
         f"Transcript section, words {window.first_word} to {window.last_word}.\n"
+        f"{language_note}"
         f"Each word is tagged with its index as [index]word.\n"
         f"{speaker_note}\n"
         f"Clip length must be between {config.min_duration_s:.0f} and "
@@ -247,6 +256,10 @@ def render_window_prompt(window: TranscriptWindow, config: DetectionConfig) -> s
         f"---\n{window.text}\n---\n\n"
         "Respond with ONLY a JSON object matching the schema. No prose, no markdown fences."
     )
+
+
+#: Names used in prompts for the languages a channel is likely to target.
+LANGUAGE_NAMES = {"id": "Indonesian", "en": "English", "ms": "Malay", "jv": "Javanese"}
 
 
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)

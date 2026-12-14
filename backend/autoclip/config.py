@@ -186,8 +186,10 @@ class WhisperSettings(BaseModel):
     model: str = "small"
     #: Force a CTranslate2 compute type. Empty means "let hardware detection pick".
     compute_type: str = ""
-    #: ISO 639-1 code, or empty for auto-detection.
-    language: str = ""
+    #: ISO 639-1 code, or empty for auto-detection. VIDEO_CUAN targets Indonesian
+    #: content, so "id" is the default; forcing it also stops Whisper guessing
+    #: English on intros with music.
+    language: str = "id"
     #: Silero VAD (onnxruntime) before decoding. Turning it off avoids onnxruntime
     #: entirely, which helps on PCs where it crashes natively.
     vad_filter: bool = True
@@ -302,6 +304,9 @@ def load() -> Settings:
     fallback = raw.pop("_fallback_secrets", {}) or {}
     settings = Settings.model_validate(raw)
     settings._fallback_secrets = fallback
+    if not raw.get("whisper", {}).get("language"):
+        # Saved before Indonesian became the default; keep the channel Indonesian.
+        settings.whisper.language = "id"
     gemini = settings.providers.get("gemini")
     if gemini is not None and gemini.model in RETIRED_GEMINI_DEFAULTS:
         log.info("Gemini model %s is retired; using %s.", gemini.model, GEMINI_DEFAULT_MODEL)

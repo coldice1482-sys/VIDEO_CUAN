@@ -18,6 +18,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import stat
 from pathlib import Path
 from typing import Any, Literal
@@ -45,8 +46,92 @@ GOOGLE_TTS_KEY = "google_tts"
 #: Secret name for the YouTube Data API key (trend analyst).
 YOUTUBE_KEY = "youtube"
 
+#: Secret name for a dedicated Google Speech-to-Text key (falls back to google_tts).
+GOOGLE_STT_KEY = "google_stt"
+
 #: Extra secrets that aren't tied to a provider.
 HF_TOKEN_KEY = "huggingface_token"
+
+#: Secrets that are Google Cloud / AI Studio API keys ("AIza" + 35 characters).
+GOOGLE_API_KEYS: tuple[str, ...] = ("gemini", GOOGLE_TTS_KEY, GOOGLE_STT_KEY, YOUTUBE_KEY)
+
+_GOOGLE_KEY_RE = re.compile(r"^AIza[0-9A-Za-z_\-]{35}$")
+_PREFIXES = {"anthropic": "sk-ant-", "openai": "sk-", HF_TOKEN_KEY: "hf_"}
+_INVISIBLE = dict.fromkeys(map(ord, "\ufeff\u200b\u200c\u200d\u2060\u00a0"))
+
+
+class SecretError(ValueError):
+    """A stored secret is unusable (pasted wrong text, stray characters...)."""
+
+
+def clean_secret(value: str) -> str:
+    """Strip whitespace, invisible characters and wrapping quotes from a pasted key."""
+    value = value.translate(_INVISIBLE).strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1].strip()
+    return value
+
+
+def mask_secret(value: str) -> str:
+    """Short, safe preview of a secret: first 4 + last 4 characters and the length."""
+    if len(value) <= 10:
+        return f"{'*' * len(value)} ({len(value)} karakter)"
+    return f"{value[:4]}…{value[-4:]} ({len(value)} karakter)"
+
+
+def secret_problem(key: str, value: str) -> str | None:
+    """Return a human-readable reason why ``value`` can't be a valid ``key``, or None."""
+    if not value:
+        return "kosong"
+    bad = sorted({c for c in value if ord(c) > 127})
+    if bad:
+        shown = ", ".join(repr(c) for c in bad[:3])
+        return (
+            f"berisi karakter non-ASCII ({shown}); sepertinya yang tertempel bukan API key "
+            "(isi clipboard lain)"
+        )
+    if any(c.isspace() for c in value):
+        return "berisi spasi atau baris baru; tempel API key saja, satu baris"
+    if key in GOOGLE_API_KEYS and not _GOOGLE_KEY_RE.match(value):
+        return (
+            f"bukan format API key Google (harus diawali 'AIza' dan panjang 39 karakter, "
+            f"yang tertempel {len(value)} karakter)"
+        )
+    prefix = _PREFIXES.get(key)
+    if prefix and not value.startswith(prefix):
+        return f"API key {key} biasanya diawali '{prefix}'"
+    return None
+
+
+def secret_source(key: str) -> str | None:
+    """Where :func:`get_secret` would read ``key`` from: env, keyring, config, or None."""
+    load_dotenv()
+    if os.environ.get(f"AUTOCLIP_{key.upper()}_KEY"):
+        return f"variabel AUTOCLIP_{key.upper()}_KEY (.env atau environment)"
+    kr = _keyring()
+    if kr is not None:
+        for service in (KEYRING_SERVICE, LEGACY_KEYRING_SERVICE):
+            with contextlib.suppress(Exception):
+                if kr.get_password(service, key):
+                    return "OS keyring (Credential Manager)"
+    if load()._fallback_secrets.get(key):
+        return "config.json"
+    return None
+
+
+def require_secret(key: str, settings: Settings | None = None) -> str | None:
+    """Like :func:`get_secret`, but raise :class:`SecretError` for a garbled value."""
+    value = get_secret(key, settings)
+    if value is None:
+        return None
+    problem = secret_problem(key, value)
+    if problem and (key in GOOGLE_API_KEYS or any(ord(c) > 127 for c in value)):
+        raise SecretError(
+            f"API key '{key}' rusak: {problem}. Tersimpan di: {secret_source(key) or '?'}. "
+            f"Simpan ulang dengan `autoclip config set-secret {key}`, lalu cek dengan "
+            f"`autoclip config test-secret {key}`."
+        )
+    return value
 
 
 class ProviderSettings(BaseModel):
@@ -266,7 +351,7 @@ def get_secret(key: str, settings: Settings | None = None) -> str | None:
     load_dotenv()
     env_override = os.environ.get(f"AUTOCLIP_{key.upper()}_KEY")
     if env_override:
-        return env_override
+        return clean_secret(env_override) or None
 
     kr = _keyring()
     if kr is not None:
@@ -274,12 +359,12 @@ def get_secret(key: str, settings: Settings | None = None) -> str | None:
             try:
                 value = kr.get_password(service, key)
                 if value:
-                    return value
+                    return clean_secret(value) or None
             except Exception as exc:  # pragma: no cover - backend dependent
                 log.warning("Keyring read failed for %s: %s", key, exc)
 
     settings = settings if settings is not None else load()
-    return settings._fallback_secrets.get(key) or None
+    return clean_secret(settings._fallback_secrets.get(key) or "") or None
 
 
 def set_secret(key: str, value: str, settings: Settings | None = None) -> bool:

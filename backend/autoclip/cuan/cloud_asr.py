@@ -26,7 +26,7 @@ from pathlib import Path
 
 import httpx
 
-from ..config import GOOGLE_TTS_KEY, Settings, get_secret
+from ..config import GOOGLE_STT_KEY, GOOGLE_TTS_KEY, SecretError, Settings, require_secret
 from ..pipeline import ffmpeg
 from ..pipeline.transcribe import TranscriptionError
 from ..pipeline.transcript import Segment, Transcript, Word
@@ -36,7 +36,6 @@ log = logging.getLogger(__name__)
 GEMINI_CHUNK_S = 300.0
 STT_CHUNK_S = 55.0
 STT_ENDPOINT = "https://speech.googleapis.com/v1/speech:recognize"
-GOOGLE_STT_KEY = "google_stt"
 
 GEMINI_PROMPT = """Transkripsikan audio ini kata demi kata, persis seperti yang diucapkan
 (bahasa aslinya, jangan diterjemahkan, jangan diringkas). Pecah menjadi segmen per kalimat
@@ -174,7 +173,10 @@ def transcribe_gemini(
     from ..providers.base import extract_json_object
 
     if call is None:
-        key = get_secret("gemini", settings)
+        try:
+            key = require_secret("gemini", settings)
+        except SecretError as exc:
+            raise TranscriptionError(str(exc)) from exc
         if not key:
             raise TranscriptionError(
                 "Transkripsi online butuh API key Gemini. Isi AUTOCLIP_GEMINI_KEY di .env "
@@ -287,7 +289,10 @@ def transcribe_google_stt(
     on_progress: Callable[[float], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> Transcript:
-    key = get_secret(GOOGLE_STT_KEY, settings) or get_secret(GOOGLE_TTS_KEY, settings)
+    try:
+        key = require_secret(GOOGLE_STT_KEY, settings) or require_secret(GOOGLE_TTS_KEY, settings)
+    except SecretError as exc:
+        raise TranscriptionError(str(exc)) from exc
     if not key:
         raise TranscriptionError(
             "Transkripsi Google butuh API key Google Cloud (isi AUTOCLIP_GOOGLE_TTS_KEY) "

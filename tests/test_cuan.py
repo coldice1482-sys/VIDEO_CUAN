@@ -110,7 +110,7 @@ def test_missing_piper_model_explains():
 
 
 def test_missing_google_key_explains(monkeypatch):
-    monkeypatch.setattr(tts, "get_secret", lambda *a, **k: None)
+    monkeypatch.setattr(tts, "require_secret", lambda *a, **k: None)
     with pytest.raises(tts.TTSError, match="google_tts"):
         tts.synthesize("halo", Path("x.wav"), config.Settings(), backend="google")
 
@@ -424,3 +424,53 @@ def test_low_memory_warning_only_for_local(monkeypatch):
     monkeypatch.setattr(sysinfo, "available_memory_mb", lambda: 800)
     assert "800" in sysinfo.low_memory_warning("local")
     assert sysinfo.low_memory_warning("gemini") is None
+
+
+# --- API key validation -----------------------------------------------------
+
+GOOD_GOOGLE = "AIza" + "B" * 35
+
+
+def test_clean_secret_strips_noise():
+    assert config.clean_secret(f'  "{GOOD_GOOGLE}"\r\n') == GOOD_GOOGLE
+    assert config.clean_secret("﻿" + GOOD_GOOGLE + "​") == GOOD_GOOGLE
+
+
+def test_secret_problem_flags_bad_pastes():
+    assert config.secret_problem("gemini", GOOD_GOOGLE) is None
+    assert "non-ASCII" in config.secret_problem("gemini", GOOD_GOOGLE + "à")
+    assert "39" in config.secret_problem("gemini", "x" * 180)
+    assert "spasi" in config.secret_problem("youtube", "AIza abc")
+    assert config.secret_problem("anthropic", "sk-ant-abc") is None
+    assert "sk-ant-" in config.secret_problem("anthropic", "abc")
+
+
+def test_mask_secret_hides_middle():
+    masked = config.mask_secret(GOOD_GOOGLE)
+    assert masked.startswith("AIza…") and "39" in masked and "BBBBBBBB" not in masked
+
+
+def test_require_secret_raises_for_garbled_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("AUTOCLIP_HOME", str(tmp_path))
+    monkeypatch.setenv("AUTOCLIP_GEMINI_KEY", "salah tempel à" * 13)
+    with pytest.raises(config.SecretError, match="set-secret gemini"):
+        config.require_secret("gemini")
+    monkeypatch.setenv("AUTOCLIP_GEMINI_KEY", f" {GOOD_GOOGLE} ")
+    assert config.require_secret("gemini") == GOOD_GOOGLE
+
+
+def test_set_secret_cli_rejects_garbage(monkeypatch, tmp_path):
+    from typer.testing import CliRunner
+
+    from autoclip.cli import app
+
+    monkeypatch.setenv("AUTOCLIP_HOME", str(tmp_path))
+    monkeypatch.delenv("AUTOCLIP_GEMINI_KEY", raising=False)
+    stored = {}
+    monkeypatch.setattr(config, "set_secret", lambda k, v, *a, **kw: stored.setdefault(k, v))
+    runner = CliRunner()
+    bad = runner.invoke(app, ["config", "set-secret", "gemini"], input="halo à" * 30 + "\n")
+    assert bad.exit_code == 1 and "Tidak disimpan" in bad.output and not stored
+    ok = runner.invoke(app, ["config", "set-secret", "gemini"], input=f" {GOOD_GOOGLE} \n")
+    assert ok.exit_code == 0, ok.output
+    assert stored["gemini"] == GOOD_GOOGLE and "AIza…BBBB" in ok.output

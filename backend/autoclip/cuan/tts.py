@@ -27,7 +27,7 @@ from pathlib import Path
 
 import httpx
 
-from ..config import GOOGLE_TTS_KEY, Settings, get_secret
+from ..config import GOOGLE_TTS_KEY, SecretError, Settings, require_secret
 from ..pipeline import ffmpeg
 from .modes import tts_backend_name
 
@@ -129,7 +129,10 @@ def google_request_body(text: str, voice: str, speaking_rate: float) -> dict:
 
 
 def synthesize_google(text: str, output: Path, settings: Settings) -> Path:
-    key = get_secret(GOOGLE_TTS_KEY, settings)
+    try:
+        key = require_secret(GOOGLE_TTS_KEY, settings)
+    except SecretError as exc:
+        raise TTSError(str(exc)) from exc
     if not key:
         raise TTSError(
             "API key Google Cloud TTS belum diisi.",

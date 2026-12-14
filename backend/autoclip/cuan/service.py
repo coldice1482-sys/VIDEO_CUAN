@@ -300,11 +300,12 @@ def trends(
     import json
     from datetime import date
 
-    from ..config import YOUTUBE_KEY, get_secret
+    from ..config import YOUTUBE_KEY, SecretError, require_secret
     from ..providers import DetectionConfig, build_provider
     from . import creators as creators_mod
     from .trends import (
         ANGLE_PROMPT,
+        TrendError,
         YouTubeClient,
         angle_prompt_input,
         build_report,
@@ -312,7 +313,10 @@ def trends(
     )
 
     cfg = settings()
-    client = YouTubeClient(get_secret(YOUTUBE_KEY, cfg) or "")
+    try:
+        client = YouTubeClient(require_secret(YOUTUBE_KEY, cfg) or "")
+    except SecretError as exc:
+        raise TrendError(str(exc)) from exc
     videos = client.most_popular(region, category=category)
     for kw in keywords or []:
         videos += client.search_recent(kw, region, hours=hours)

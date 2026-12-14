@@ -311,3 +311,116 @@ def test_anthropic_provider_sends_no_prefill_or_temperature(monkeypatch):
     assert "temperature" not in captured
     assert captured["messages"] == [{"role": "user", "content": "user"}]
     assert captured["fallbacks"] == "default"
+
+
+# --- cloud transcription -------------------------------------------------
+
+
+def test_transcription_backend_follows_mode():
+    from autoclip.cuan.cloud_asr import backend_name
+
+    s = config.Settings()
+    assert backend_name(s) == "local"
+    s.cuan.mode = "online"
+    assert backend_name(s) == "gemini"
+    s.cuan.transcription = "google_stt"
+    assert backend_name(s) == "google_stt"
+
+
+def test_words_spread_across_segment():
+    from autoclip.cuan.cloud_asr import words_from_segment
+
+    words = words_from_segment("halo semua apa kabar", 10.0, 12.0)
+    assert [w.text for w in words] == ["halo", "semua", "apa", "kabar"]
+    assert words[0].start == 10.0 and words[-1].end == 12.0
+    assert all(a.end <= b.start + 1e-6 for a, b in zip(words, words[1:], strict=False))
+
+
+def test_clean_segments_fixes_bad_model_output():
+    from autoclip.cuan.cloud_asr import clean_segments
+
+    raw = [
+        {"start": 5, "end": 4, "text": "terbalik"},
+        {"start": "x", "end": 1, "text": "rusak"},
+        {"start": 1, "end": 3, "text": "satu"},
+        {"start": 2.5, "end": 4, "text": "tumpang tindih"},
+        {"start": 290, "end": 400, "text": "lewat batas"},
+        {"start": 6, "end": 7, "text": "  "},
+    ]
+    segs = clean_segments(raw, chunk_len=300)
+    assert segs[0] == (1.0, 3.0, "satu")
+    assert segs[1][0] == 3.0
+    assert all(end <= 300 for _s, end, _t in segs)
+    assert all(a[1] <= b[0] for a, b in zip(segs, segs[1:], strict=False))
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg not installed")
+def test_gemini_transcription_chunks_and_offsets(tmp_path):
+    import json
+
+    from autoclip.cuan.cloud_asr import transcribe_gemini
+
+    audio = tmp_path / "a.wav"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", "sine=frequency=300:duration=320", "-ar", "16000", "-ac", "1", str(audio)],
+        check=True,
+    )  # fmt: skip
+    calls = []
+
+    def fake(data: bytes) -> str:
+        calls.append(len(data))
+        return json.dumps({"segments": [{"start": 1.0, "end": 3.0, "text": "halo dunia"}]})
+
+    t = transcribe_gemini(audio, config.Settings(), duration_s=320, call=fake)
+    assert len(calls) == 2
+    assert [w.text for w in t.words] == ["halo", "dunia", "halo", "dunia"]
+    assert t.words[2].start == pytest.approx(301.0)
+    assert t.segments[1].first_word == 2 and t.segments[1].last_word == 3
+
+
+def test_gemini_transcription_reports_failure(tmp_path):
+    from autoclip.cuan.cloud_asr import transcribe_gemini
+    from autoclip.pipeline.transcribe import TranscriptionError
+
+    if not HAS_FFMPEG:
+        pytest.skip("ffmpeg not installed")
+    audio = _make_wav(tmp_path / "a.wav", 5)
+
+    def broken(_data: bytes) -> str:
+        raise RuntimeError("quota")
+
+    with pytest.raises(TranscriptionError, match="bagian 1/1"):
+        transcribe_gemini(audio, config.Settings(), duration_s=5, call=broken)
+
+
+def test_stt_result_parsing():
+    from autoclip.cuan.cloud_asr import append_stt_result
+    from autoclip.pipeline.transcript import Transcript
+
+    t = Transcript()
+    data = {
+        "results": [
+            {
+                "alternatives": [
+                    {
+                        "transcript": "halo dunia",
+                        "words": [
+                            {"word": "halo", "startTime": "0.100s", "endTime": "0.500s"},
+                            {"word": "dunia", "startTime": "0.500s", "endTime": "1s"},
+                        ],
+                    }
+                ]
+            }
+        ]
+    }
+    append_stt_result(t, data, offset=55.0)
+    assert t.words[1].end == 56.0 and t.segments[0].start == 55.1
+
+
+def test_low_memory_warning_only_for_local(monkeypatch):
+    from autoclip.cuan import sysinfo
+
+    monkeypatch.setattr(sysinfo, "available_memory_mb", lambda: 800)
+    assert "800" in sysinfo.low_memory_warning("local")
+    assert sysinfo.low_memory_warning("gemini") is None

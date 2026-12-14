@@ -60,6 +60,14 @@ def _ffmpeg_install_hint() -> str:
     )
 
 
+@app.callback()
+def _startup() -> None:
+    """Turn native crashes (Whisper, MediaPipe) into a visible traceback."""
+    from .cuan.sysinfo import enable_crash_reports
+
+    enable_crash_reports()
+
+
 @app.command()
 def version() -> None:
     """Print the AutoClip version."""
@@ -451,6 +459,14 @@ def clip(
     if centre_crop:
         settings.export.__dict__["centre_crop"] = True
 
+    from .cuan.cloud_asr import backend_name
+    from .cuan.sysinfo import low_memory_warning
+
+    asr = backend_name(settings)
+    console.print(f"[cyan]Transkripsi:[/cyan] {asr} · [cyan]LLM:[/cyan] {settings.active_provider}")
+    if warning := low_memory_warning(asr):
+        console.print(f"[yellow]Peringatan:[/yellow] {warning}")
+
     # --- ingest ---------------------------------------------------------
     try:
         with console.status("[cyan]Fetching source...", spinner="dots"):
@@ -510,7 +526,11 @@ def clip(
             raise typer.Exit(130) from None
         except Exception as exc:
             progress.stop()
-            console.print(f"\n[red]Pipeline failed.[/red] {exc}")
+            console.print(f"\n[red]Pipeline failed.[/red] {type(exc).__name__}: {exc}")
+            console.print(
+                "[dim]Job ini bisa dilanjutkan: tahap yang sudah selesai tidak diulang. "
+                "Kirim pesan di atas kalau butuh bantuan.[/dim]"
+            )
             raise typer.Exit(1) from exc
 
     # --- report ---------------------------------------------------------

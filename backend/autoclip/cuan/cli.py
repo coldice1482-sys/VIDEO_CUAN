@@ -93,6 +93,54 @@ def mode(
     console.print(f"Mode: [bold]{c.mode}[/bold] — LLM: {llm}, TTS: {tts}")
 
 
+@cuan_app.command()
+def transcription(
+    value: str = typer.Argument("", help="auto | local | gemini | google_stt"),
+) -> None:
+    """Pilih tempat transkripsi: lokal (Whisper) atau cloud (Gemini / Google STT)."""
+    from .cloud_asr import backend_name
+
+    settings = config.load()
+    if value:
+        if value not in ("auto", "local", "gemini", "google_stt"):
+            console.print("[red]Pilih auto, local, gemini, atau google_stt.[/red]")
+            raise typer.Exit(2)
+        settings.cuan.transcription = value  # type: ignore[assignment]
+        config.save(settings)
+    console.print(
+        f"Transkripsi: [bold]{settings.cuan.transcription}[/bold] "
+        f"(dipakai sekarang: {backend_name(settings)})"
+    )
+
+
+@cuan_app.command()
+def whisper(
+    model: str = typer.Option("", "--model", help="tiny | base | small | medium"),
+    compute_type: str = typer.Option(
+        "", "--compute-type", help="int8 | float32 | (kosong = otomatis). Coba float32 kalau crash."
+    ),
+    vad: bool | None = typer.Option(None, "--vad/--no-vad", help="Matikan VAD kalau crash."),
+    language: str = typer.Option("", "--language", help="Kode bahasa, mis. id. 'auto' = deteksi."),
+) -> None:
+    """Atur Whisper lokal (untuk PC lama yang crash saat transkripsi)."""
+    settings = config.load()
+    w = settings.whisper
+    if model:
+        w.model = model
+    if compute_type:
+        w.compute_type = "" if compute_type == "auto" else compute_type
+    if vad is not None:
+        w.vad_filter = vad
+    if language:
+        w.language = "" if language == "auto" else language
+    if model or compute_type or vad is not None or language:
+        config.save(settings)
+    console.print(
+        f"Whisper: model={w.model} compute_type={w.compute_type or 'otomatis'} "
+        f"vad={'on' if w.vad_filter else 'off'} bahasa={w.language or 'otomatis'}"
+    )
+
+
 # --------------------------------------------------------------------------
 # sources and rights
 # --------------------------------------------------------------------------

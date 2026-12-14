@@ -128,10 +128,11 @@ def transcribe(
         str(audio),
         language=settings.language or None,
         word_timestamps=True,
-        vad_filter=True,
         # Trims long silences before decoding, which both speeds things up and
-        # stops Whisper hallucinating text into empty audio.
-        vad_parameters={"min_silence_duration_ms": 500},
+        # stops Whisper hallucinating text into empty audio. Configurable because
+        # the VAD runs on onnxruntime, which crashes natively on some old CPUs.
+        vad_filter=settings.vad_filter,
+        vad_parameters={"min_silence_duration_ms": 500} if settings.vad_filter else None,
     )
 
     total = duration_s or getattr(info, "duration", 0.0) or 0.0

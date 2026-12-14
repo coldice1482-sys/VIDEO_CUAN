@@ -66,6 +66,9 @@ class WhisperSettings(BaseModel):
     compute_type: str = ""
     #: ISO 639-1 code, or empty for auto-detection.
     language: str = ""
+    #: Silero VAD (onnxruntime) before decoding. Turning it off avoids onnxruntime
+    #: entirely, which helps on PCs where it crashes natively.
+    vad_filter: bool = True
     #: Run WhisperX diarization to label words by speaker. Needs the
     #: ``diarization`` extra and a HuggingFace token.
     diarization: bool = False
@@ -122,6 +125,9 @@ class CuanSettings(BaseModel):
     allow_url_ingest: bool = False
     #: Refuse to export when a source has no creator-permission record.
     require_rights_record: bool = True
+    #: Where speech is transcribed. "auto" = Gemini when online, local Whisper when
+    #: offline. "gemini" / "google_stt" keep the heavy work off weak PCs.
+    transcription: Literal["auto", "local", "gemini", "google_stt"] = "auto"
     #: Volume of the original audio while narration plays (0..1).
     duck_volume: float = 0.18
 

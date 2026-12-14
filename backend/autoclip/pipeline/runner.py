@@ -226,9 +226,11 @@ class PipelineRunner:
             return transcript
 
         self._emit(stage, 0.0, "Transcribing")
-        transcript = transcribe.transcribe(
+        from ..cuan import cloud_asr
+
+        transcript = cloud_asr.transcribe(
             audio,
-            self.settings.whisper,
+            self.settings,
             duration_s=self.source.duration_s,
             on_progress=self._stage_progress(stage),
             cancelled=self._is_cancelled,

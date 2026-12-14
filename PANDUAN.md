@@ -211,6 +211,27 @@ Dari HP, buka `/cuan` untuk tren, izin, naskah, narasi, dan long-form. Untuk ung
 sumber dan memotongnya, buka `/`. Catatan: narasi dan long-form berjalan langsung saat tombol
 ditekan dan bisa memakan beberapa menit. Biarkan halaman tetap terbuka sampai selesai.
 
+## 8. PC lemah atau transkripsi crash
+
+Kalau `autoclip clip` berhenti tanpa pesan di tahap transkripsi dan `echo $LASTEXITCODE` menunjukkan `-1073741819`, itu crash di dalam pustaka native (Whisper/onnxruntime), bukan bug di video kamu. Di PC dengan RAM 8 GB tanpa GPU NVIDIA, pakai transkripsi online:
+
+```powershell
+autoclip cuan mode online --llm gemini
+autoclip cuan transcription gemini
+autoclip clip "D:\VIDEO CLIPPER\uji.mp4" --max-clips 2
+```
+
+Audio dikirim ke Gemini per potongan 5 menit. Catatan: waktu per kata dari Gemini adalah perkiraan, jadi subtitle bisa meleset sedikit; tier gratis Gemini boleh dipakai Google untuk melatih model, jadi jangan kirim audio yang rahasia. Alternatif: `autoclip cuan transcription google_stt` (butuh Speech-to-Text API aktif, berbayar setelah 60 menit gratis per bulan).
+
+Untuk mencoba Whisper lokal lagi dengan pengaturan paling aman:
+
+```powershell
+autoclip cuan transcription local
+autoclip cuan whisper --model tiny --compute-type float32 --no-vad --language id
+```
+
+Tutup Chrome dan aplikasi lain dulu; tool memberi peringatan kalau RAM bebas di bawah 2,5 GB.
+
 ## Lisensi komponen
 
 - Kode dasar: AutoClip, MIT (c) Jad Ghazi. File `LICENSE` wajib tetap ada.

@@ -25,7 +25,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from .. import config, db, paths
+from .. import config, db
 from . import rights as rights_mod
 
 cuan_app = typer.Typer(
@@ -34,6 +34,8 @@ cuan_app = typer.Typer(
 )
 rights_app = typer.Typer(help="Catatan izin kreator per sumber video.", no_args_is_help=True)
 cuan_app.add_typer(rights_app, name="rights")
+creators_app = typer.Typer(help="Daftar kreator yang mengizinkan clipping.", no_args_is_help=True)
+cuan_app.add_typer(creators_app, name="creators")
 console = Console()
 
 
@@ -42,49 +44,21 @@ console = Console()
 # --------------------------------------------------------------------------
 
 
-def _job_bundle(job_id: str):
-    """Return (job, source, transcript, [(clip, export_path)]) for a finished job."""
-    from ..db import store
-    from ..pipeline.transcript import Transcript
-
-    db.init()
-    job = store.get_job(job_id)
-    if job is None:
-        console.print(f"[red]Job {job_id} tidak ditemukan.[/red] Lihat `autoclip jobs`.")
-        raise typer.Exit(1)
-    source = store.get_source(job.source_id)
-    t_row = store.get_transcript(job_id)
-    if source is None or t_row is None:
-        console.print("[red]Job ini belum selesai ditranskripsi.[/red]")
-        raise typer.Exit(1)
-    transcript = Transcript.load(Path(t_row.json_path))
-    items = []
-    for clip in store.list_clips(job_id):
-        exports = store.list_exports(clip.id)
-        if exports:
-            items.append((clip, Path(exports[-1].path)))
-    if not items:
-        console.print("[red]Belum ada klip yang diekspor untuk job ini.[/red]")
-        raise typer.Exit(1)
-    items.sort(key=lambda pair: pair[0].rank)
-    return job, source, transcript, items
-
-
 def _settings():
-    from .modes import apply_mode
+    from .service import settings
 
-    return apply_mode(config.load())
+    return settings()
 
 
-def _script_path(video: Path) -> Path:
-    return video.with_suffix(".naskah.txt")
+def _print_findings(findings, verdict: str) -> None:
+    style = {"block": "red", "warn": "yellow", "ok": "green"}
+    for f in findings:
+        console.print(f"[{style[f.level]}]{f.level.upper():5}[/] {f.area}: {f.message}")
+    console.print(f"\n[bold]{verdict}[/bold]")
 
 
 def _print_report(report) -> None:
-    style = {"block": "red", "warn": "yellow", "ok": "green"}
-    for f in report.findings:
-        console.print(f"[{style[f.level]}]{f.level.upper():5}[/] {f.area}: {f.message}")
-    console.print(f"\n[bold]{report.verdict}[/bold]")
+    _print_findings(report.findings, report.verdict)
 
 
 # --------------------------------------------------------------------------
@@ -214,8 +188,13 @@ def tts(
 
 
 # --------------------------------------------------------------------------
-# script / narrate (Shorts)
+# script / narrate / long-form (thin wrappers over service.py)
 # --------------------------------------------------------------------------
+
+
+def _fail(exc: Exception) -> None:
+    console.print(f"[red]{exc}[/red]")
+    raise typer.Exit(1) from exc
 
 
 @cuan_app.command()
@@ -226,34 +205,17 @@ def script(
     overwrite: bool = typer.Option(False, "--overwrite"),
 ) -> None:
     """Buat draf naskah narasi (.naskah.txt) yang WAJIB kamu edit sebelum narrate."""
-    from .narration import draft_script
+    from .service import ServiceError, draft_scripts
 
-    job, source, transcript, items = _job_bundle(job_id)
-    record = rights_mod.load(source.id)
-    creator = record.creator_name if record else (source.channel or "")
-    settings = _settings()
-
-    texts = [transcript.text_between(c.start_word, c.end_word) for c, _ in items]
-    if longform:
-        target = paths.exports_dir() / job_id / "longform.naskah.txt"
-        if target.exists() and not overwrite:
-            console.print(f"Sudah ada: {target} (pakai --overwrite)")
-            return
-        result = draft_script(settings, texts, creator=creator, topic_hint=topic, longform=True)
-        target.write_text(result.to_text(), encoding="utf-8")
-        console.print(f"[green]Draf[/green] {target}")
-    else:
-        for (_clip, video), text in zip(items, texts, strict=True):
-            target = _script_path(video)
-            if target.exists() and not overwrite:
-                console.print(f"Lewati (sudah ada): {target.name}")
-                continue
-            result = draft_script(settings, [text], creator=creator, topic_hint=topic)
-            target.write_text(result.to_text(), encoding="utf-8")
-            console.print(f"[green]Draf[/green] {target}")
-    console.print(
-        "\n[yellow]Edit naskahnya dengan kata-katamu sendiri sebelum `cuan narrate`.[/yellow]"
-    )
+    try:
+        written = draft_scripts(job_id, longform=longform, topic=topic, overwrite=overwrite)
+    except ServiceError as exc:
+        _fail(exc)
+    for path in written:
+        console.print(f"[green]Draf[/green] {path}")
+    if not written:
+        console.print("Semua naskah sudah ada (pakai --overwrite untuk menulis ulang).")
+    console.print("\n[yellow]Edit naskahnya dengan kata-katamu sendiri sebelum narrate.[/yellow]")
 
 
 @cuan_app.command()
@@ -262,85 +224,17 @@ def narrate(
     title_prefix: str = typer.Option("", "--title-prefix"),
 ) -> None:
     """Suarakan naskah, campur ke tiap klip, lalu tulis laporan kebijakan + lembar upload."""
-    from .metadata import DEFAULT_TAGS, build_description, write_upload_sheet
-    from .narration import NarrationScript, mix_voiceover
-    from .policy import VideoFacts, evaluate
-    from .tts import TTSError, duration_s, synthesize
+    from .service import ServiceError
+    from .service import narrate as run
+    from .tts import TTSError
 
-    job, source, _transcript, items = _job_bundle(job_id)
-    settings = _settings()
-    record = rights_mod.load(source.id)
-    if settings.cuan.require_rights_record and record is None:
-        console.print(
-            f"[red]Sumber {source.id} belum punya catatan izin.[/red] "
-            "Jalankan `autoclip cuan rights add` dulu."
-        )
-        raise typer.Exit(1)
-
-    for clip, video in items:
-        script_file = _script_path(video)
-        if not script_file.exists():
-            console.print(f"[yellow]Lewati {video.name}: belum ada naskah.[/yellow]")
-            continue
-        narr = NarrationScript.from_text(script_file.read_text(encoding="utf-8"))
-        work = video.with_suffix("")
-        work.mkdir(exist_ok=True)
-        placements: list[tuple[Path, float]] = []
-        try:
-            if narr.intro:
-                placements.append((synthesize(narr.intro, work / "intro.wav", settings), 0.0))
-            if narr.outro:
-                outro = synthesize(narr.outro, work / "outro.wav", settings)
-                from ..pipeline import ffmpeg as ff
-
-                video_len = ff.probe(video).duration_s
-                placements.append((outro, max(0.0, video_len - duration_s(outro) - 0.3)))
-        except TTSError as exc:
-            console.print(f"[red]{exc}[/red]")
-            raise typer.Exit(1) from exc
-
-        out = video.with_name(video.stem + ".narasi.mp4")
-        try:
-            mix_voiceover(video, placements, out, duck_volume=settings.cuan.duck_volume)
-        except ValueError as exc:
-            console.print(f"[red]{video.name}: {exc}[/red]")
-            continue
-
-        narration_s = sum(duration_s(p) for p, _ in placements)
-        title = f"{title_prefix}{clip.title}".strip()
-        description = build_description(
-            summary=clip.hook or clip.title, records=[record] if record else []
-        )
-        from ..pipeline import ffmpeg as ff
-
-        info = ff.probe(out)
-        report = evaluate(
-            VideoFacts(
-                kind="shorts",
-                duration_s=info.duration_s,
-                narration_s=narration_s,
-                longest_original_s=info.duration_s,
-                width=info.width or 0,
-                height=info.height or 0,
-                title=title,
-                description=description,
-                rights=[record],
-            )
-        )
-        out.with_suffix(".cek-kebijakan.md").write_text(report.to_markdown(), encoding="utf-8")
-        write_upload_sheet(
-            out.with_suffix(".upload.txt"),
-            title=title,
-            description=description,
-            tags=DEFAULT_TAGS,
-        )
-        console.print(f"\n[bold]{out.name}[/bold]")
-        _print_report(report)
-
-
-# --------------------------------------------------------------------------
-# long-form
-# --------------------------------------------------------------------------
+    try:
+        results = run(job_id, title_prefix=title_prefix)
+    except (ServiceError, TTSError) as exc:
+        _fail(exc)
+    for r in results:
+        console.print(f"\n[bold]{r.video.name}[/bold]")
+        _print_findings(r.findings, r.verdict)
 
 
 @cuan_app.command()
@@ -349,81 +243,102 @@ def longform(
     title: str = typer.Option("", "--title"),
 ) -> None:
     """Gabungkan klip job ini jadi satu video 16:9 dengan narasi pembuka, jembatan, penutup."""
-    from .longform import build_longform, chapters_text
-    from .metadata import DEFAULT_TAGS, build_description, write_upload_sheet
-    from .narration import NarrationScript
-    from .policy import VideoFacts, evaluate
-    from .tts import TTSError, synthesize
-
-    job, source, _t, items = _job_bundle(job_id)
-    settings = _settings()
-    record = rights_mod.load(source.id)
-    if settings.cuan.require_rights_record and record is None:
-        console.print("[red]Sumber belum punya catatan izin.[/red]")
-        raise typer.Exit(1)
-
-    export_dir = paths.exports_dir() / job_id
-    script_file = export_dir / "longform.naskah.txt"
-    if not script_file.exists():
-        console.print(
-            "[red]Belum ada naskah.[/red] Jalankan `autoclip cuan script <job> --longform`."
-        )
-        raise typer.Exit(1)
-    narr = NarrationScript.from_text(script_file.read_text(encoding="utf-8"))
-    work = export_dir / "longform_work"
-    work.mkdir(exist_ok=True)
+    from .service import ServiceError
+    from .service import longform as run
+    from .tts import TTSError
 
     try:
-        intro = synthesize(narr.intro, work / "intro.wav", settings) if narr.intro else None
-        outro = synthesize(narr.outro, work / "outro.wav", settings) if narr.outro else None
-        bridges = [
-            synthesize(b, work / f"bridge{i + 1}.wav", settings)
-            for i, b in enumerate(narr.bridges)
-            if b.strip()
-        ]
-    except TTSError as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1) from exc
+        with console.status("[cyan]Merakit video panjang..."):
+            r = run(job_id, title=title)
+    except (ServiceError, TTSError) as exc:
+        _fail(exc)
+    console.print(f"[green]Selesai[/green] {r.video}")
+    _print_findings(r.findings, r.verdict)
 
-    with console.status("[cyan]Merakit video panjang..."):
-        result = build_longform(
-            [v for _, v in items],
-            intro=intro,
-            bridges=bridges,
-            outro=outro,
-            output=export_dir / "longform.mp4",
-            clip_titles=[c.title or f"Bagian {c.rank}" for c, _ in items],
-            work_dir=work,
-        )
 
-    chapters = chapters_text(result.chapters)
-    final_title = title or source.title
-    description = build_description(
-        summary=final_title,
-        records=[record] if record else [],
-        chapters=chapters,
-        hashtags=["indonesia", "pembahasan"],
-    )
-    report = evaluate(
-        VideoFacts(
-            kind="longform",
-            duration_s=result.duration_s,
-            narration_s=result.narration_s,
-            longest_original_s=result.longest_original_s,
-            title=final_title,
-            description=description,
-            rights=[record],
+# --------------------------------------------------------------------------
+# creators (permission list) and trends
+# --------------------------------------------------------------------------
+
+
+@creators_app.command("add")
+def creators_add(
+    name: str = typer.Argument(..., help="Nama kreator/channel persis seperti di YouTube."),
+    channel_id: str = typer.Option("", "--channel-id", help="UC... (paling akurat)."),
+    handle: str = typer.Option("", "--handle", help="@handle"),
+    monetize: bool = typer.Option(False, "--monetize/--no-monetize"),
+    terms: str = typer.Option("", "--terms"),
+    proof: str = typer.Option("", "--proof"),
+) -> None:
+    """Tambah/ubah kreator di daftar izin."""
+    from .creators import Creator, upsert
+
+    path = upsert(
+        Creator(
+            name=name,
+            channel_id=channel_id,
+            handle=handle,
+            monetization_allowed=monetize,
+            terms=terms,
+            proof=proof,
         )
     )
-    result.path.with_suffix(".cek-kebijakan.md").write_text(report.to_markdown(), encoding="utf-8")
-    write_upload_sheet(
-        result.path.with_suffix(".upload.txt"),
-        title=final_title,
-        description=description,
-        tags=DEFAULT_TAGS,
-    )
-    console.print(f"[green]Selesai[/green] {result.path} ({result.duration_s / 60:.1f} menit)")
-    _print_report(report)
+    console.print(f"[green]Tersimpan[/green] {path}")
+
+
+@creators_app.command("list")
+def creators_list() -> None:
+    """Tampilkan daftar izin kreator."""
+    from .creators import load_all
+
+    table = Table(header_style="bold")
+    for col in ("Nama", "Channel ID", "Monetisasi", "Syarat"):
+        table.add_column(col)
+    for c in load_all():
+        table.add_row(
+            c.name,
+            c.channel_id or c.handle,
+            "ya" if c.monetization_allowed else "tidak",
+            c.terms[:50],
+        )
+    console.print(table)
+
+
+@cuan_app.command()
+def trends(
+    keyword: list[str] = typer.Option(
+        [], "--keyword", "-k", help="Kata kunci (100 unit kuota/kata)."
+    ),
+    hours: int = typer.Option(48, "--hours", help="Jendela waktu untuk pencarian kata kunci."),
+    region: str = typer.Option("ID", "--region"),
+    category: str = typer.Option("", "--category", help="ID kategori, mis. 25 = Berita."),
+    angles: bool = typer.Option(False, "--angles", help="Minta LLM mengusulkan sudut pandang."),
+) -> None:
+    """Analisis tren YouTube Indonesia + tandai kreator yang ada di daftar izin."""
+    from .service import trends as run
+    from .trends import TrendError
+
+    try:
+        path, data = run(
+            region=region, keywords=keyword, hours=hours, category=category, angles=angles
+        )
+    except TrendError as exc:
+        _fail(exc)
+    console.print("[bold]Topik naik:[/bold] " + ", ".join(t["topic"] for t in data["topics"]))
+    table = Table(header_style="bold")
+    for col in ("#", "Skor", "Views/jam", "Judul", "Channel", "Izin"):
+        table.add_column(col)
+    for i, v in enumerate(data["videos"][:15], 1):
+        table.add_row(
+            str(i),
+            f"{v['score']:.2f}",
+            f"{v['views_per_hour']:,.0f}",
+            v["title"][:50],
+            v["channel_title"][:20],
+            "[green]ya[/green]" if v["permitted_creator"] else "-",
+        )
+    console.print(table)
+    console.print(f"\nKuota terpakai: {data['quota_used']} unit. Laporan: {path}")
 
 
 # --------------------------------------------------------------------------

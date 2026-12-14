@@ -102,7 +102,37 @@ default-nya `claude-opus-5-5`, dengan tarif sekitar US$4 per 1 juta token input 
 
 Lokasi `config.json`: `C:\Users\<nama>\.autoclip\config.json` (cek dengan `autoclip config path`).
 
-## 4. Alur kerja Shorts
+## 4. Studio web (`/cuan`) dan analis tren
+
+Jalankan `autoclip serve`, lalu buka dua halaman berikut:
+- `http://localhost:8000/` untuk memotong video dan memberi subtitle (tampilan AutoClip).
+- `http://localhost:8000/cuan` untuk **Studio VIDEO_CUAN**, berisi tab Tren, Daftar izin,
+  Izin sumber, Naskah & narasi, dan Mode. Tampilannya sudah disesuaikan untuk layar HP.
+
+**Analis tren** memakai YouTube Data API. Cara menyiapkan API key-nya:
+1. Di project Google Cloud yang sama, buka **APIs & Services → Library → YouTube Data API v3**,
+   lalu **Enable**.
+2. **Credentials → Create credentials → API key**, lalu batasi hanya ke YouTube Data API v3.
+3. Isi `AUTOCLIP_YOUTUBE_KEY=` di `.env`.
+
+Kuota gratisnya 10.000 unit per hari. Satu kali melihat chart populer Indonesia memakan 1 unit,
+sedangkan satu kata kunci pencarian memakan **100 unit**. Artinya maksimal sekitar 90 kata kunci
+per hari. Lewat terminal:
+```powershell
+autoclip cuan creators add "Nama Channel" --channel-id UCxxxx --monetize --terms "maks 60 detik"
+autoclip cuan trends -k "timnas" -k "harga beras" --angles
+```
+Laporannya tersimpan di `C:\Users\<nama>\.autoclip\trends\`. Video dari kreator yang ada di
+daftar izin diberi tanda ✔. **Hanya video bertanda ✔ yang boleh di-clip.** Video lainnya cukup
+dijadikan inspirasi topik.
+
+Rumus skornya: `0,7 × log10(views per jam + 1) + 0,3 × engagement%`. Ini hanya heuristik,
+bukan ramalan viral.
+
+Analitik penonton (umur, sumber trafik, retensi) **belum dibuat**. Fitur ini baru masuk akal
+setelah ada sekitar 10 video terunggah. Rencananya ada di `backend/autoclip/cuan/analytics.py`.
+
+## 4b. Alur kerja Shorts
 
 ```powershell
 autoclip clip "D:\VIDEO CLIPPER\sumber\podcast.mp4"     # potong + subtitle; catat job id
@@ -177,10 +207,9 @@ yang membuat jaringan pribadi antara perangkat milikmu sendiri.
 4. PC harus **menyala dan tidak sleep** selama kamu ingin mengaksesnya. Atur di
    Settings → System → Power → Sleep: *Never* saat dicolok listrik.
 
-Keterbatasan saat ini: tampilan web baru mencakup proses pemotongan dan subtitle. Perintah
-`autoclip cuan ...` (izin, narasi, long-form, cek kebijakan) masih lewat terminal. Kalau mau
-menjalankannya dari HP, pakai aplikasi SSH lewat Tailscale (misalnya Termius), atau tunggu
-versi berikutnya yang menambahkan menu ini ke tampilan web.
+Dari HP, buka `/cuan` untuk tren, izin, naskah, narasi, dan long-form. Untuk unggah video
+sumber dan memotongnya, buka `/`. Catatan: narasi dan long-form berjalan langsung saat tombol
+ditekan dan bisa memakan beberapa menit. Biarkan halaman tetap terbuka sampai selesai.
 
 ## Lisensi komponen
 

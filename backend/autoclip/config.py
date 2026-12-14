@@ -42,6 +42,9 @@ KEYED_PROVIDERS: tuple[str, ...] = ("anthropic", "openai", "gemini")
 #: Secret name for the Google Cloud Text-to-Speech API key (online narration).
 GOOGLE_TTS_KEY = "google_tts"
 
+#: Secret name for the YouTube Data API key (trend analyst).
+YOUTUBE_KEY = "youtube"
+
 #: Extra secrets that aren't tied to a provider.
 HF_TOKEN_KEY = "huggingface_token"
 

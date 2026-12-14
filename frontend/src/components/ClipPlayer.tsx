@@ -136,7 +136,7 @@ export function ClipPlayer({
         onClick={toggle}
         role="button"
         tabIndex={0}
-        aria-label={playing ? 'Pause' : 'Play'}
+        aria-label={playing ? 'Jeda' : 'Putar'}
         onKeyDown={(e) => {
           if (e.key === ' ' || e.key === 'Enter') {
             e.preventDefault()
@@ -168,7 +168,7 @@ export function ClipPlayer({
 
       <div className="mt-3 flex w-full items-center gap-4">
         <button onClick={toggle} className="btn btn-quiet -ml-1 w-14 justify-start">
-          {playing ? 'Pause' : 'Play'}
+          {playing ? 'Jeda' : 'Putar'}
         </button>
 
         <VolumeControl
@@ -195,19 +195,19 @@ export function ClipPlayer({
 
       {(muted || volume === 0) && (
         <p className="mt-2 text-xs text-sodium-500">
-          Audio is muted — click the speaker to unmute.
+          Suara dimatikan — klik ikon speaker untuk menyalakan.
         </p>
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         <button onClick={runAudioCheck} disabled={checking} className="btn btn-quiet -ml-1">
-          {checking ? 'Listening…' : 'Test audio'}
+          {checking ? 'Mendengarkan…' : 'Tes suara'}
         </button>
         <button
           onClick={() => setNativeControls((current) => !current)}
           className="btn btn-quiet"
         >
-          {nativeControls ? 'Hide browser controls' : 'Browser controls'}
+          {nativeControls ? 'Sembunyikan kontrol browser' : 'Kontrol browser'}
         </button>
       </div>
 
@@ -251,7 +251,7 @@ async function measureOutputLevel(element: HTMLVideoElement): Promise<AudioCheck
     return {
       ok: false,
       peakDb: null,
-      detail: "This browser can't measure audio output. Try the browser controls instead.",
+      detail: 'Browser ini tidak bisa mengukur suara. Coba pakai kontrol browser.',
     }
   }
 
@@ -265,7 +265,7 @@ async function measureOutputLevel(element: HTMLVideoElement): Promise<AudioCheck
     return {
       ok: false,
       peakDb: null,
-      detail: 'This video exposes no audio track at all — that is a problem in AutoClip.',
+      detail: 'Video ini tidak punya trek audio sama sekali — itu masalah di AutoClip.',
     }
   }
 
@@ -290,8 +290,8 @@ async function measureOutputLevel(element: HTMLVideoElement): Promise<AudioCheck
       ok: false,
       peakDb: null,
       detail:
-        'No signal is leaving the player. Either the clip really is silent, or the ' +
-        'player is muted — check the speaker icon above.',
+        'Tidak ada suara keluar dari pemutar. Klipnya memang hening, atau ' +
+        'pemutarnya dibisukan — cek ikon speaker di atas.',
     }
   }
 
@@ -300,10 +300,10 @@ async function measureOutputLevel(element: HTMLVideoElement): Promise<AudioCheck
     ok: true,
     peakDb,
     detail:
-      `Audio is leaving the player at ${peakDb.toFixed(1)} dBFS — the app is producing sound. ` +
-      'If you still hear nothing, it is between the browser and your speakers: right-click ' +
-      'this tab and check for "Unmute site", then check Windows Volume Mixer and your ' +
-      'output device.',
+      `Suara keluar dari pemutar di ${peakDb.toFixed(1)} dBFS — aplikasinya berbunyi. ` +
+      'Kalau tetap tidak terdengar, masalahnya antara browser dan speaker: klik kanan ' +
+      'tab ini dan cek "Unmute site", lalu cek Volume Mixer Windows dan ' +
+      'perangkat output-mu.',
   }
 }
 
@@ -391,8 +391,8 @@ function VolumeControl({
       <button
         onClick={onToggleMute}
         className={`btn btn-quiet px-1 ${silent ? 'text-sodium-500' : ''}`}
-        aria-label={silent ? 'Unmute' : 'Mute'}
-        title={silent ? 'Unmute' : 'Mute'}
+        aria-label={silent ? 'Nyalakan suara' : 'Bisukan'}
+        title={silent ? 'Nyalakan suara' : 'Bisukan'}
       >
         <SpeakerIcon silent={silent} level={volume} />
       </button>

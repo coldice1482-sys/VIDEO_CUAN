@@ -147,26 +147,26 @@ export function Review() {
     )
   }
 
-  if (!job) return <p className="pt-24 text-sm text-ink-500">Loading…</p>
+  if (!job) return <p className="pt-24 text-sm text-ink-500">Memuat…</p>
 
   return (
     <div className="pt-10">
       <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-ink-800 pb-5">
         <div className="min-w-0">
           <Link to="/" className="eyebrow transition-colors hover:text-sodium-500">
-            ← All jobs
+            ← Semua job
           </Link>
           <h1 className="mt-2 max-w-2xl truncate font-display text-[clamp(1.5rem,3vw,2.25rem)] leading-tight text-ink-100">
-            {job.source?.title || 'Untitled'}
+            {job.source?.title || 'Tanpa judul'}
           </h1>
         </div>
 
         <div className="flex items-baseline gap-6">
           <span className="numeric text-xs text-ink-500">
-            {clips.length} clips · {keptCount} kept
+            {clips.length} klip · {keptCount} disimpan
           </span>
           <button onClick={exportKept} disabled={keptCount === 0} className="btn btn-primary">
-            Export kept
+            Ekspor yang disimpan
           </button>
         </div>
       </div>
@@ -183,7 +183,7 @@ export function Review() {
         <div className="mt-8 grid gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,20rem)_minmax(0,26rem)_minmax(0,1fr)]">
           {/* Ranked list */}
           <section className="lg:max-h-[76vh] lg:overflow-y-auto lg:pr-1">
-            <p className="eyebrow border-b border-ink-800 pb-2">Ranked</p>
+            <p className="eyebrow border-b border-ink-800 pb-2">Peringkat</p>
             <ul>
               {clips.map((clip, index) => (
                 <li key={clip.id}>
@@ -234,9 +234,9 @@ export function Review() {
             {selected && (
               <>
                 <div>
-                  <p className="eyebrow">Why this clip</p>
+                  <p className="eyebrow">Kenapa klip ini</p>
                   <p className="mt-2 max-w-prose text-[0.9375rem] leading-relaxed text-ink-300">
-                    {selected.reason || 'No rationale returned for this clip.'}
+                    {selected.reason || 'Tidak ada alasan dari AI untuk klip ini.'}
                   </p>
                   {selected.hook && (
                     <p className="mt-3 border-l-2 border-ink-700 pl-3 font-display text-lg italic text-ink-200">
@@ -257,7 +257,7 @@ export function Review() {
                 />
 
                 <div>
-                  <p className="eyebrow border-b border-ink-800 pb-2">Caption style</p>
+                  <p className="eyebrow border-b border-ink-800 pb-2">Gaya subtitle</p>
                   <div className="mt-3 space-y-1">
                     {styles.map((style) => (
                       <button
@@ -280,7 +280,7 @@ export function Review() {
                 </div>
 
                 <div>
-                  <p className="eyebrow border-b border-ink-800 pb-2">Aspect ratio</p>
+                  <p className="eyebrow border-b border-ink-800 pb-2">Rasio layar</p>
                   <div className="mt-3 flex gap-2">
                     {RATIOS.map((ratio) => (
                       <button
@@ -303,7 +303,7 @@ export function Review() {
                     disabled={exporting.has(selected.id)}
                     className="btn btn-primary w-full"
                   >
-                    {exporting.has(selected.id) ? 'Rendering…' : 'Export this clip'}
+                    {exporting.has(selected.id) ? 'Merender…' : 'Ekspor klip ini'}
                   </button>
 
                   {selected.exports.length > 0 && (
@@ -379,13 +379,13 @@ function ClipRow({
 
       <div className="min-w-0">
         <p className="truncate text-[0.9375rem] leading-snug text-ink-100">
-          {clip.title || 'Untitled clip'}
+          {clip.title || 'Klip tanpa judul'}
         </p>
         <div className="mt-1 flex items-baseline gap-3">
           <span className="numeric text-xs text-ink-500">{formatDuration(clip.duration_s)}</span>
-          {clip.user_trimmed && <span className="text-xs text-ink-600">trimmed</span>}
+          {clip.user_trimmed && <span className="text-xs text-ink-600">dipotong</span>}
           {clip.exports.length > 0 && (
-            <span className="text-xs text-signal-good">exported</span>
+            <span className="text-xs text-signal-good">diekspor</span>
           )}
 
           {/* Secondary actions appear on hover or when the row is current —
@@ -403,7 +403,7 @@ function ClipRow({
               }}
               className={`text-xs ${clip.status === 'kept' ? 'text-signal-good' : 'text-ink-400 hover:text-ink-100'}`}
             >
-              {clip.status === 'kept' ? 'kept' : 'keep'}
+              {clip.status === 'kept' ? 'disimpan' : 'simpan'}
             </button>
             <button
               onClick={(e) => {
@@ -412,7 +412,7 @@ function ClipRow({
               }}
               className="text-xs text-ink-400 hover:text-signal-bad"
             >
-              {clip.status === 'discarded' ? 'undo' : 'drop'}
+              {clip.status === 'discarded' ? 'batalkan' : 'buang'}
             </button>
           </span>
         </div>
@@ -424,14 +424,14 @@ function ClipRow({
 function EmptyState() {
   return (
     <div className="max-w-xl pt-20">
-      <h2 className="font-display text-3xl text-ink-200">No clips came back.</h2>
+      <h2 className="font-display text-3xl text-ink-200">Tidak ada klip yang dihasilkan.</h2>
       <p className="mt-4 text-sm leading-relaxed text-ink-400">
-        The model found nothing self-contained enough to stand alone — which is a real
-        answer for some source material, not necessarily a failure.
+        Model AI tidak menemukan bagian yang cukup utuh untuk berdiri sendiri — untuk sebagian
+        video itu memang jawabannya, belum tentu error.
       </p>
       <p className="mt-3 text-sm leading-relaxed text-ink-400">
-        If you expected clips, try a larger provider model, or widen the length range so
-        shorter moments qualify.
+        Kalau kamu yakin ada momen bagus, coba model AI yang lebih besar, atau perlebar rentang
+        durasi supaya momen yang lebih pendek ikut terpilih.
       </p>
     </div>
   )

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIDEO_CUAN — Studio</title>
+<style>
+  :root { --bg:#111317; --card:#1b1e24; --line:#2c313a; --text:#e8e9ec; --muted:#9aa0aa;
+          --accent:#ff7a45; --ok:#3ccf8e; --warn:#f5c04a; --bad:#ff5d5d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; }
+  header a { color:var(--muted); font-size:13px; }
+  nav { display:flex; gap:6px; overflow-x:auto; padding:10px 16px; border-bottom:1px solid var(--line); }
+  nav button { white-space:nowrap; }
+  main { padding:16px; max-width:1000px; margin:0 auto; }
+  section { display:none; } section.active { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:8px 0 3px; }
+  input, select, textarea { width:100%; background:#0d0f12; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
+  textarea { min-height:160px; font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+  button { background:#262a32; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#111; font-weight:600; }
+  button.on { border-color:var(--accent); color:var(--accent); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; } .row > * { flex:1; min-width:140px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; border:1px solid var(--line); }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  a { color:var(--accent); }
+  pre { white-space:pre-wrap; background:#0d0f12; padding:10px; border-radius:6px; font-size:12.5px; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#000; border:1px solid var(--line); padding:10px 14px; border-radius:8px; display:none; max-width:90vw; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VIDEO_CUAN Studio</h1>
+  <span id="modeBadge" class="pill">…</span>
+  <a href="/">← Clipper (potong + subtitle)</a>
+</header>
+<nav>
+  <button data-tab="trends" class="on">1 · Tren</button>
+  <button data-tab="creators">2 · Daftar izin</button>
+  <button data-tab="rights">3 · Izin sumber</button>
+  <button data-tab="scripts">4 · Naskah & narasi</button>
+  <button data-tab="settings">Mode</button>
+</nav>
+<main>
+
+<section id="trends" class="active">
+  <div class="card">
+    <h2>Analisis tren YouTube Indonesia</h2>
+    <div class="row">
+      <div><label>Kata kunci (pisah koma, 100 unit kuota per kata)</label><input id="tKeywords" placeholder="mis. timnas, harga beras"></div>
+      <div style="max-width:120px"><label>Jam terakhir</label><input id="tHours" type="number" value="48"></div>
+      <div style="max-width:170px"><label>Kategori</label>
+        <select id="tCategory"><option value="">Semua</option><option value="25">Berita & Politik</option><option value="17">Olahraga</option><option value="24">Hiburan</option><option value="27">Pendidikan</option><option value="28">Sains & Teknologi</option><option value="20">Gaming</option><option value="23">Komedi</option></select></div>
+    </div>
+    <label><input id="tAngles" type="checkbox" style="width:auto"> Minta AI mengusulkan sudut pandang</label>
+    <p><button class="primary" id="tRun">Analisis sekarang</button> <span class="muted">Butuh API key YouTube Data (AUTOCLIP_YOUTUBE_KEY).</span></p>
+  </div>
+  <div id="tOut"></div>
+</section>
+
+<section id="creators">
+  <div class="card">
+    <h2>Tambah kreator yang mengizinkan clipping</h2>
+    <div class="row">
+      <div><label>Nama channel (persis)</label><input id="cName"></div>
+      <div><label>Channel ID (UC…)</label><input id="cId"></div>
+      <div><label>@handle</label><input id="cHandle"></div>
+    </div>
+    <label>Syarat kreator</label><input id="cTerms" placeholder="maks 60 detik, wajib tag, tidak boleh re-upload penuh">
+    <label>Bukti izin (link/path)</label><input id="cProof">
+    <label><input id="cMonet" type="checkbox" style="width:auto"> Boleh dimonetisasi</label>
+    <p><button class="primary" id="cSave">Simpan</button></p>
+  </div>
+  <div class="card"><h2>Daftar izin</h2><div id="cList" class="muted">Memuat…</div></div>
+</section>
+
+<section id="rights">
+  <div class="card"><h2>Sumber video & status izin</h2><div id="sList" class="muted">Memuat…</div></div>
+  <div class="card" id="rForm" style="display:none">
+    <h2>Catatan izin untuk <span id="rTitle"></span></h2>
+    <input type="hidden" id="rSource">
+    <div class="row">
+      <div><label>Kreator</label><input id="rCreator"></div>
+      <div><label>URL channel</label><input id="rChannel"></div>
+      <div><label>Jenis izin</label><select id="rType">
+        <option value="written_permission">Izin tertulis</option><option value="clipping_program">Program clipping resmi</option>
+        <option value="creative_commons">Creative Commons</option><option value="own_content">Konten sendiri</option></select></div>
+    </div>
+    <label>Bukti (link/path)</label><input id="rProof">
+    <label>Syarat</label><input id="rTerms">
+    <div class="row">
+      <div><label>Batas detik per potongan (0 = tidak ada)</label><input id="rMax" type="number" value="0"></div>
+      <div><label>Kedaluwarsa</label><input id="rExpires" type="date"></div>
+      <div><label>Teks kredit (opsional)</label><input id="rCredit"></div>
+    </div>
+    <label><input id="rMonet" type="checkbox" style="width:auto"> Kreator mengizinkan monetisasi</label>
+    <p><button class="primary" id="rSave">Simpan izin</button></p>
+    <div id="rIssues"></div>
+  </div>
+</section>
+
+<section id="scripts">
+  <div class="card">
+    <h2>Naskah narasi</h2>
+    <div class="row">
+      <div><label>Job</label><select id="jSelect"></select></div>
+      <div><label>Catatan topik untuk AI</label><input id="jTopic"></div>
+    </div>
+    <p class="row" style="gap:6px">
+      <button id="jDraft">Draf naskah Shorts (AI)</button>
+      <button id="jDraftLong">Draf naskah video panjang (AI)</button>
+    </p>
+    <p class="muted">Edit setiap naskah dengan kata-katamu sendiri. Naskah AI generik + suara AI di banyak video = risiko “inauthentic content”.</p>
+  </div>
+  <div id="jScripts"></div>
+  <div class="card">
+    <h2>Produksi</h2>
+    <p class="row" style="gap:6px">
+      <button class="primary" id="jNarrate">Suarakan & campur semua Shorts</button>
+      <input id="jLongTitle" placeholder="Judul video panjang" style="max-width:320px">
+      <button class="primary" id="jLong">Rakit video panjang</button>
+    </p>
+    <div id="jOut"></div>
+  </div>
+</section>
+
+<section id="settings">
+  <div class="card">
+    <h2>Mode</h2>
+    <div class="row">
+      <div><label>Mode</label><select id="mMode"><option value="offline">Offline (Ollama + Piper)</option><option value="online">Online (cloud LLM + Google TTS)</option></select></div>
+      <div><label>LLM mode online</label><select id="mLlm"><option value="gemini">Gemini</option><option value="anthropic">Claude</option><option value="openai">OpenAI-compatible</option></select></div>
+    </div>
+    <p><button class="primary" id="mSave">Simpan</button></p>
+    <p class="muted">API key diisi di file .env atau lewat <code>autoclip config set-secret</code>, tidak lewat halaman ini.</p>
+  </div>
+</section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function toast(msg, ms = 4000) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", ms); }
+async function api(path, opts = {}) {
+  const res = await fetch("/api/cuan" + path, { headers: { "Content-Type": "application/json" }, ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && (data.detail?.message || data.detail)) || res.statusText);
+  return data;
+}
+async function busy(btn, fn) { btn.disabled = true; const label = btn.textContent; btn.textContent = "Memproses…";
+  try { await fn(); } catch (e) { toast(e.message, 8000); } finally { btn.disabled = false; btn.textContent = label; } }
+const fileLink = (p) => p ? `<a href="/api/cuan/file?path=${encodeURIComponent(p)}">${esc(p.split(/[\\/]/).pop())}</a>` : "";
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === b.dataset.tab));
+  ({ creators: loadCreators, rights: loadSources, scripts: loadJobs, settings: loadMode })[b.dataset.tab]?.();
+});
+
+/* mode */
+async function loadMode() { const m = await api("/mode"); $("mMode").value = m.mode; $("mLlm").value = m.online_llm;
+  $("modeBadge").textContent = m.mode === "online" ? `online · ${m.online_llm}` : "offline"; }
+$("mSave").onclick = (e) => busy(e.target, async () => { await api("/mode", { method: "POST", body: { mode: $("mMode").value, llm: $("mLlm").value } }); await loadMode(); toast("Mode disimpan"); });
+
+/* trends */
+function renderTrends(d) {
+  if (!d) { $("tOut").innerHTML = '<p class="muted">Belum ada laporan.</p>'; return; }
+  const rows = d.videos.slice(0, 30).map((v, i) => `<tr><td>${i + 1}</td><td>${v.score.toFixed(2)}</td><td>${Math.round(v.views_per_hour).toLocaleString("id")}</td>
+    <td>${v.engagement_pct.toFixed(1)}%</td><td>${v.is_short ? "Shorts" : "Panjang"}</td><td><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a></td>
+    <td>${esc(v.channel_title)}</td><td>${v.permitted_creator ? `<span class="ok">✔ ${v.monetization_allowed ? "monet" : "tanpa monet"}</span>` : "—"}</td></tr>`).join("");
+  $("tOut").innerHTML = `<div class="card"><h2>Topik naik</h2><p>${d.topics.map(t => `<span class="pill">${esc(t.topic)}</span>`).join(" ") || "-"}</p>
+    <p class="muted">${esc(d.generated_at)} UTC · kuota ${d.quota_used} unit · ${fileLink(d.report_path)}</p></div>
+    ${d.angles ? `<div class="card"><h2>Usulan sudut pandang (draf AI)</h2><pre>${esc(d.angles)}</pre></div>` : ""}
+    <div class="card" style="overflow-x:auto"><h2>Video teratas</h2><table><tr><th>#</th><th>Skor</th><th>Views/jam</th><th>Engage</th><th>Format</th><th>Judul</th><th>Channel</th><th>Izin</th></tr>${rows}</table>
+    <p class="muted">Hanya video bertanda ✔ yang boleh di-clip. Sisanya cukup jadi inspirasi topik.</p></div>`;
+}
+$("tRun").onclick = (e) => busy(e.target, async () => renderTrends(await api("/trends", { method: "POST", body: {
+  keywords: $("tKeywords").value.split(",").map(s => s.trim()).filter(Boolean), hours: +$("tHours").value || 48,
+  category: $("tCategory").value, angles: $("tAngles").checked } })));
+
+/* creators */
+async function loadCreators() { const list = await api("/creators");
+  $("cList").innerHTML = list.length ? `<table><tr><th>Nama</th><th>Channel</th><th>Monetisasi</th><th>Syarat</th></tr>${list.map(c =>
+    `<tr><td>${esc(c.name)}</td><td>${esc(c.channel_id || c.handle)}</td><td>${c.monetization_allowed ? '<span class="ok">ya</span>' : '<span class="warn">tidak</span>'}</td><td>${esc(c.terms)}</td></tr>`).join("")}</table>` : "Belum ada kreator."; }
+$("cSave").onclick = (e) => busy(e.target, async () => { if (!$("cName").value.trim()) throw new Error("Nama wajib diisi");
+  await api("/creators", { method: "POST", body: { name: $("cName").value.trim(), channel_id: $("cId").value.trim(), handle: $("cHandle").value.trim(),
+    terms: $("cTerms").value, proof: $("cProof").value, monetization_allowed: $("cMonet").checked } }); await loadCreators(); toast("Tersimpan"); });
+
+/* sources & rights */
+let sources = [];
+async function loadSources() { sources = await api("/sources");
+  $("sList").innerHTML = sources.length ? `<table><tr><th>Judul</th><th>Status izin</th><th></th></tr>${sources.map(s => `<tr><td>${esc(s.title)}<br><span class="muted">${esc(s.id)}</span></td>
+    <td>${s.blocked ? '<span class="bad">BLOCK</span>' : (s.issues.length ? '<span class="warn">catatan</span>' : '<span class="ok">OK</span>')}</td>
+    <td><button data-src="${esc(s.id)}">Isi / ubah izin</button></td></tr>`).join("")}</table>` : "Belum ada sumber. Unggah video lewat Clipper dulu.";
+  $("sList").querySelectorAll("button[data-src]").forEach(b => b.onclick = () => openRights(b.dataset.src)); }
+async function openRights(id) { const s = sources.find(x => x.id === id); const r = await api("/rights/" + id) || {};
+  $("rForm").style.display = "block"; $("rTitle").textContent = s.title; $("rSource").value = id;
+  $("rCreator").value = r.creator_name || ""; $("rChannel").value = r.channel_url || ""; $("rType").value = r.permission_type || "written_permission";
+  $("rProof").value = r.proof || ""; $("rTerms").value = r.terms || ""; $("rMax").value = r.max_segment_s || 0; $("rExpires").value = r.expires || "";
+  $("rCredit").value = r.credit_text || ""; $("rMonet").checked = !!r.monetization_allowed; renderIssues(s.issues); $("rForm").scrollIntoView({ behavior: "smooth" }); }
+function renderIssues(issues) { $("rIssues").innerHTML = issues.map(i => `<p class="${i.level === "block" ? "bad" : "warn"}">${i.level.toUpperCase()} — ${esc(i.message)}</p>`).join(""); }
+$("rSave").onclick = (e) => busy(e.target, async () => { const res = await api("/rights", { method: "POST", body: {
+  source_id: $("rSource").value, creator_name: $("rCreator").value, channel_url: $("rChannel").value, permission_type: $("rType").value,
+  proof: $("rProof").value, terms: $("rTerms").value, monetization_allowed: $("rMonet").checked, credit_text: $("rCredit").value,
+  max_segment_s: +$("rMax").value || 0, expires: $("rExpires").value || null } }); renderIssues(res.issues); await loadSources(); toast("Izin disimpan"); });
+
+/* scripts & production */
+async function loadJobs() { sources = await api("/sources"); const opts = sources.flatMap(s => s.jobs.map(j => `<option value="${esc(j)}">${esc(s.title)} — ${esc(j.slice(0, 8))}</option>`));
+  $("jSelect").innerHTML = opts.join("") || "<option value=''>Belum ada job</option>"; if (opts.length) loadScripts(); }
+$("jSelect").onchange = () => loadScripts();
+async function loadScripts() { const job = $("jSelect").value; if (!job) return;
+  try { renderScripts(await api(`/jobs/${job}/scripts`)); } catch (e) { $("jScripts").innerHTML = `<div class="card bad">${esc(e.message)}</div>`; } }
+function renderScripts(list) {
+  $("jScripts").innerHTML = list.map((s, i) => `<div class="card"><h2>${s.clip_id === "longform" ? "Video panjang" : `Klip ${s.rank}: ${esc(s.title)}`}</h2>
+    ${s.video ? `<p class="muted">${fileLink(s.video)}</p>` : ""}
+    <textarea data-clip="${esc(s.clip_id)}" placeholder="[INTRO]\n...\n\n[OUTRO]\n...">${esc(s.script)}</textarea>
+    <p><button data-save="${i}">Simpan naskah</button></p></div>`).join("");
+  $("jScripts").querySelectorAll("button[data-save]").forEach(b => b.onclick = () => busy(b, async () => {
+    const ta = b.closest(".card").querySelector("textarea");
+    await api(`/jobs/${$("jSelect").value}/scripts/${ta.dataset.clip}`, { method: "PUT", body: { text: ta.value } }); toast("Naskah disimpan"); })); }
+const draft = (longform) => (e) => busy(e.target, async () => renderScripts(await api(`/jobs/${$("jSelect").value}/scripts/draft`,
+  { method: "POST", body: { longform, topic: $("jTopic").value } })));
+$("jDraft").onclick = draft(false); $("jDraftLong").onclick = draft(true);
+function renderResult(r) { const cls = r.blocked ? "bad" : (r.verdict.startsWith("LOLOS") ? "ok" : "warn");
+  return `<div class="card"><h2>${fileLink(r.video)}</h2><p class="${cls}"><b>${esc(r.verdict)}</b></p>
+    <details><summary>Laporan cek kebijakan</summary><pre>${esc(r.report)}</pre></details>
+    <details><summary>Judul & deskripsi untuk upload</summary><pre>${esc(r.upload_sheet)}</pre></details></div>`; }
+$("jNarrate").onclick = (e) => busy(e.target, async () => { const res = await api(`/jobs/${$("jSelect").value}/narrate`, { method: "POST" }); $("jOut").innerHTML = res.map(renderResult).join(""); });
+$("jLong").onclick = (e) => busy(e.target, async () => { const r = await api(`/jobs/${$("jSelect").value}/longform`, { method: "POST", body: { title: $("jLongTitle").value } }); $("jOut").innerHTML = renderResult(r); });
+
+loadMode(); api("/trends/latest").then(renderTrends).catch(() => {});
+</script>
+</body>
+</html>

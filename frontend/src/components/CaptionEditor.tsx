@@ -39,7 +39,7 @@ export function CaptionEditor({
   if (words.length === 0) {
     return (
       <p className="text-sm text-ink-500">
-        No transcript for this clip yet.
+        Belum ada transkrip untuk klip ini.
       </p>
     )
   }
@@ -47,7 +47,7 @@ export function CaptionEditor({
   return (
     <div>
       <div className="flex items-baseline justify-between border-b border-ink-800 pb-2">
-        <span className="eyebrow">Transcript</span>
+        <span className="eyebrow">Transkrip</span>
         <span className="numeric text-xs text-ink-600">{words.length} words</span>
       </div>
 
@@ -96,10 +96,10 @@ export function CaptionEditor({
 
       <div className="mt-4 flex items-center gap-4">
         <button onClick={onSave} disabled={!dirty || saving} className="btn btn-ghost">
-          {saving ? 'Saving…' : 'Save edits'}
+          {saving ? 'Menyimpan…' : 'Simpan perubahan'}
         </button>
         <span className="text-xs text-ink-500">
-          {dirty ? 'Unsaved changes' : 'Click any word to correct it'}
+          {dirty ? 'Ada perubahan belum disimpan' : 'Klik kata mana saja untuk membetulkannya'}
         </span>
       </div>
     </div>

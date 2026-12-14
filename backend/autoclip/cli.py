@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -58,6 +59,14 @@ def _ffmpeg_install_hint() -> str:
         "  Fedora: [cyan]sudo dnf install ffmpeg[/cyan] (RPM Fusion)\n"
         "  Arch: [cyan]sudo pacman -S ffmpeg[/cyan]"
     )
+
+
+@app.callback()
+def _startup() -> None:
+    """Turn native crashes (Whisper, MediaPipe) into a visible traceback."""
+    from .cuan.sysinfo import enable_crash_reports
+
+    enable_crash_reports()
 
 
 @app.command()
@@ -353,37 +362,165 @@ def config_path_cmd() -> None:
     console.print(str(paths.config_path()))
 
 
+def _secret_names() -> tuple[str, ...]:
+    return (
+        *config.KEYED_PROVIDERS,
+        config.HF_TOKEN_KEY,
+        config.GOOGLE_TTS_KEY,
+        config.GOOGLE_STT_KEY,
+        config.YOUTUBE_KEY,
+    )
+
+
 @config_app.command("set-secret")
 def config_set_secret(
     key: str = typer.Argument(
         ...,
-        help="Provider name (anthropic, openai, gemini) or 'huggingface_token'.",
+        help="Provider (anthropic, openai, gemini), 'huggingface_token', 'google_tts', "
+        "'google_stt', 'youtube'.",
     ),
 ) -> None:
     """Store an API key or token. The value is prompted for, never passed as an argument.
 
     Prompting rather than accepting a flag keeps the secret out of your shell
-    history and out of the process list.
+    history and out of the process list. The pasted value is cleaned (spaces,
+    quotes, invisible characters) and checked before it is stored.
     """
-    valid = (*config.KEYED_PROVIDERS, config.HF_TOKEN_KEY)
+    valid = _secret_names()
     if key not in valid:
         console.print(f"[red]Unknown secret '{key}'.[/red] Expected one of: {', '.join(valid)}")
         raise typer.Exit(2)
 
-    value = typer.prompt(f"Value for {key}", hide_input=True).strip()
+    console.print(
+        "[dim]Tempel API key lalu Enter. Tulisannya memang tidak terlihat. "
+        "Di PowerShell, klik kanan untuk menempel.[/dim]"
+    )
+    value = config.clean_secret(typer.prompt(f"Value for {key}", hide_input=True))
     if not value:
         console.print("[yellow]Empty value — nothing stored.[/yellow]")
         raise typer.Exit(1)
 
+    problem = config.secret_problem(key, value)
+    if problem:
+        non_ascii = any(ord(c) > 127 for c in value)
+        shown = f"{len(value)} karakter" if non_ascii else config.mask_secret(value)
+        console.print(f"[red]Tidak disimpan:[/red] {problem}.")
+        console.print(f"Yang tertempel: {shown}")
+        console.print(
+            "Salin ulang API key dari halamannya (tombol copy), lalu jalankan perintah ini lagi."
+        )
+        raise typer.Exit(1)
+    warning = config.secret_warning(key, value)
+    if warning:
+        console.print(
+            f"[yellow]Catatan:[/yellow] {warning}. Tetap disimpan; cek dengan test-secret."
+        )
+
     paths.ensure_layout()
     secure = config.set_secret(key, value)
     if secure:
-        console.print(f"[green]Stored {key} in the OS keyring.[/green]")
+        console.print(f"[green]Stored {key} in the OS keyring:[/green] {config.mask_secret(value)}")
     else:
         console.print(
             f"[yellow]No keyring backend available — {key} was written to "
             f"{paths.config_path()} in plaintext.[/yellow]"
         )
+    env_name = f"AUTOCLIP_{key.upper()}_KEY"
+    if os.environ.get(env_name):
+        console.print(
+            f"[yellow]Perhatian: {env_name} di .env/environment menang atas keyring. "
+            f"Hapus atau perbaiki baris itu di .env.[/yellow]"
+        )
+    console.print(f"Cek dengan: [cyan]autoclip config test-secret {key}[/cyan]")
+
+
+@config_app.command("test-secret")
+def config_test_secret(
+    key: str = typer.Argument(..., help="gemini, google_tts, youtube, anthropic, openai."),
+) -> None:
+    """Check a stored key: format, where it is stored, and one cheap API call."""
+    import httpx
+
+    value = config.get_secret(key)
+    source = config.secret_source(key)
+    if not value:
+        console.print(f"[red]{key} belum diisi.[/red] Jalankan: autoclip config set-secret {key}")
+        raise typer.Exit(1)
+    non_ascii = any(ord(c) > 127 for c in value)
+    preview = f"{len(value)} karakter" if non_ascii else config.mask_secret(value)
+    console.print(f"{key}: {preview} — dari {source}")
+    warning = None if non_ascii else config.secret_warning(key, value)
+    if warning:
+        console.print(f"[yellow]Catatan:[/yellow] {warning}.")
+    problem = config.secret_problem(key, value)
+    if problem:
+        console.print(f"[red]Format bermasalah:[/red] {problem}.")
+        console.print(f"Perbaiki: [cyan]autoclip config set-secret {key}[/cyan]")
+        if source and source.startswith("variabel"):
+            console.print(
+                "[yellow]Kunci ini dibaca dari .env, jadi perbaiki baris di .env.[/yellow]"
+            )
+        raise typer.Exit(1)
+
+    try:
+        if key == "gemini":
+            from google import genai
+
+            model = config.load().provider("gemini").model or config.GEMINI_DEFAULT_MODEL
+            # Keep the client in a variable: it closes its connection when collected.
+            client = genai.Client(api_key=value)
+            client.models.get(model=model)
+            detail = f"model {model} bisa diakses"
+        elif key in (config.GOOGLE_TTS_KEY, config.GOOGLE_STT_KEY):
+            if key == config.GOOGLE_STT_KEY:
+                console.print("[dim]Tes google_stt memakai daftar suara TTS (tanpa biaya).[/dim]")
+            r = httpx.get(
+                "https://texttospeech.googleapis.com/v1/voices",
+                params={"key": value, "languageCode": "id-ID"},
+                timeout=30,
+            )
+            r.raise_for_status()
+            detail = f"{len(r.json().get('voices', []))} suara id-ID tersedia"
+        elif key == config.YOUTUBE_KEY:
+            r = httpx.get(
+                "https://www.googleapis.com/youtube/v3/videos",
+                params={
+                    "key": value,
+                    "part": "id",
+                    "chart": "mostPopular",
+                    "regionCode": "ID",
+                    "maxResults": 1,
+                },
+                timeout=30,
+            )
+            r.raise_for_status()
+            detail = "YouTube Data API OK (memakai 1 unit kuota)"
+        elif key in ("anthropic", "openai"):
+            if key == "anthropic":
+                import anthropic
+
+                anthropic.Anthropic(api_key=value).models.list(limit=1)
+            else:
+                import openai
+
+                openai.OpenAI(api_key=value).models.list()
+            detail = "API key diterima"
+        else:
+            console.print("[yellow]Tidak ada tes online untuk kunci ini; format OK.[/yellow]")
+            raise typer.Exit(0)
+    except typer.Exit:
+        raise
+    except httpx.HTTPStatusError as exc:
+        console.print(f"[red]Ditolak ({exc.response.status_code}):[/red] {exc.response.text[:300]}")
+        console.print(
+            "[dim]403 biasanya berarti API-nya belum diaktifkan di Google Cloud Console "
+            "atau key dibatasi untuk API lain.[/dim]"
+        )
+        raise typer.Exit(1) from None
+    except Exception as exc:
+        console.print(f"[red]Gagal:[/red] {type(exc).__name__}: {str(exc)[:300]}")
+        raise typer.Exit(1) from None
+    console.print(f"[green]OK:[/green] {detail}")
 
 
 @config_app.command("delete-secret")
@@ -427,6 +564,9 @@ def clip(
 
     db.init()
     settings = config.load()
+    from .cuan.modes import apply_mode
+
+    apply_mode(settings)
 
     if provider:
         settings.active_provider = provider  # type: ignore[assignment]
@@ -443,10 +583,27 @@ def clip(
     if centre_crop:
         settings.export.__dict__["centre_crop"] = True
 
+    from .cuan.cloud_asr import backend_name
+    from .cuan.sysinfo import low_memory_warning
+
+    asr = backend_name(settings)
+    console.print(f"[cyan]Transkripsi:[/cyan] {asr} · [cyan]LLM:[/cyan] {settings.active_provider}")
+    if warning := low_memory_warning(asr):
+        console.print(f"[yellow]Peringatan:[/yellow] {warning}")
+
     # --- ingest ---------------------------------------------------------
     try:
         with console.status("[cyan]Fetching source...", spinner="dots"):
             if ingest.is_youtube_url(target):
+                if not settings.cuan.allow_url_ingest:
+                    raise ingest.IngestError(
+                        "Download dari URL dimatikan (URL ingest is disabled).",
+                        hint=(
+                            "Mengunduh dari YouTube melanggar ToS YouTube, walau kreator "
+                            "mengizinkan clipping. Minta file asli dari kreator, lalu jalankan "
+                            "`autoclip clip D:\\path\\video.mp4`."
+                        ),
+                    )
                 source = ingest.ingest_youtube(target, settings.ingest)
             else:
                 source = ingest.ingest_file(Path(target))
@@ -493,7 +650,11 @@ def clip(
             raise typer.Exit(130) from None
         except Exception as exc:
             progress.stop()
-            console.print(f"\n[red]Pipeline failed.[/red] {exc}")
+            console.print(f"\n[red]Pipeline failed.[/red] {type(exc).__name__}: {exc}")
+            console.print(
+                "[dim]Kirim pesan di atas kalau butuh bantuan. Menjalankan ulang perintah "
+                "yang sama memakai lagi potongan transkripsi Gemini yang sudah berhasil.[/dim]"
+            )
             raise typer.Exit(1) from exc
 
     # --- report ---------------------------------------------------------
@@ -636,6 +797,12 @@ def serve(
     open_browser: bool = typer.Option(
         True, "--open/--no-open", help="Open a browser once the server is up."
     ),
+    tailscale: bool = typer.Option(
+        False,
+        "--tailscale",
+        help="Bind only to this PC's Tailscale IP, so your own devices on the tailnet "
+        "(e.g. your phone) can reach it and nobody else can.",
+    ),
 ) -> None:
     """Start the AutoClip web app."""
     import threading
@@ -645,8 +812,20 @@ def serve(
 
     from . import db
     from .app import static_dir
+    from .cuan.remote import TailscaleError, tailscale_ipv4
 
     db.init()
+
+    if tailscale:
+        try:
+            host = tailscale_ipv4()
+        except TailscaleError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        console.print(
+            f"[green]Tailscale:[/green] hanya perangkat di tailnet-mu yang bisa membuka "
+            f"http://{host}:{port}"
+        )
 
     if static_dir() is None:
         console.print(
@@ -703,3 +882,9 @@ def _format_duration(seconds: float) -> str:
 
 if __name__ == "__main__":  # pragma: no cover
     app()
+
+
+# VIDEO_CUAN commands: rights records, Indonesian TTS, narration, policy gate, long-form.
+from .cuan.cli import cuan_app  # noqa: E402
+
+app.add_typer(cuan_app, name="cuan")

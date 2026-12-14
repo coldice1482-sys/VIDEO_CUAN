@@ -100,7 +100,7 @@ export function TrimBar({
   return (
     <div className="select-none">
       <div className="flex items-baseline justify-between">
-        <span className="eyebrow">Trim</span>
+        <span className="eyebrow">Potong</span>
         <span className="numeric text-xs text-ink-400">
           {formatTimecode(local.start)} → {formatTimecode(local.end)}
           <span className="ml-3 text-sodium-500">{duration.toFixed(1)}s</span>
@@ -147,7 +147,7 @@ function Handle({
         e.preventDefault()
         onGrab()
       }}
-      aria-label={`Drag ${edge} of clip`}
+      aria-label={`Geser ${edge === 'start' ? 'awal' : 'akhir'} klip`}
       className="absolute inset-y-0 w-3 -translate-x-1/2 cursor-ew-resize"
       style={{ left: `${position * 100}%` }}
     >

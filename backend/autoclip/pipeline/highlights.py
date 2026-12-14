@@ -12,6 +12,7 @@ buys back the clips that live on the seams.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from collections.abc import Callable
 
@@ -133,12 +134,17 @@ async def detect(
     if not windows:
         raise HighlightError("The transcript is empty, so there is nothing to clip.")
 
+    if provider.name == "ollama" and config.prompt_version == "highlight_v1":
+        # Small local models copy the long prompt's example; give them a short one.
+        config = dataclasses.replace(config, prompt_version="highlight_small_v1")
+
     log.info("Detecting highlights across %d window(s) with %s.", len(windows), provider.name)
 
     concurrency = LOCAL_CONCURRENCY if provider.name == "ollama" else HOSTED_CONCURRENCY
     semaphore = asyncio.Semaphore(concurrency)
     completed = 0
     lock = asyncio.Lock()
+    errors: list[Exception] = []
 
     async def run_window(window: TranscriptWindow) -> list[ClipCandidate]:
         nonlocal completed
@@ -154,6 +160,7 @@ async def detect(
                     window.last_word,
                     exc,
                 )
+                errors.append(exc)
                 candidates = []
             async with lock:
                 completed += 1
@@ -164,7 +171,18 @@ async def detect(
     results = await asyncio.gather(*(run_window(w) for w in windows))
     candidates = [c for group in results for c in group]
 
+    if not candidates and errors and len(errors) == len(windows):
+        raise HighlightError(
+            f"Every transcript window failed at the LLM ({len(errors)} of {len(windows)}). "
+            f"First error: {errors[0]}"
+        ) from errors[0]
     if not candidates:
+        log.warning(
+            "No candidates from %d window(s); transcript has %d words. %d window(s) failed.",
+            len(windows),
+            len(transcript.words),
+            len(errors),
+        )
         raise HighlightError(
             "No clips were found. This can mean the video genuinely has no "
             "self-contained highlights, or that the model struggled with the "

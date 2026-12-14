@@ -7,7 +7,7 @@ Together, and any local OpenAI-compatible server.
 
 from __future__ import annotations
 
-from ..config import Settings, get_secret
+from ..config import SecretError, Settings, require_secret
 from .anthropic_provider import AnthropicProvider
 from .base import (
     ClipCandidate,
@@ -71,12 +71,17 @@ def build_provider(name: str | None = None, settings: Settings | None = None) ->
         )
 
     provider_settings = settings.provider(key)
-    api_key = get_secret(key, settings) if provider_cls.requires_key else None
+    try:
+        api_key = require_secret(key, settings) if provider_cls.requires_key else None
+    except SecretError as exc:
+        raise ProviderError(str(exc), provider=key) from exc
 
+    extra = {"fallback_model": provider_settings.fallback_model} if key == "gemini" else {}
     return provider_cls(
         provider_settings.model,
         api_key=api_key,
         base_url=provider_settings.base_url,
+        **extra,
     )
 
 

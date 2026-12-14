@@ -100,7 +100,10 @@ class OpenAIProvider(LLMProvider):
     async def health_check(self) -> ProviderStatus:
         if not self.api_key and not self._is_local():
             return ProviderStatus(
-                name=self.name, available=False, detail="No API key set", models=SUGGESTED_MODELS
+                name=self.name,
+                available=False,
+                detail="API key belum diisi",
+                models=SUGGESTED_MODELS,
             )
         try:
             client = self._client()

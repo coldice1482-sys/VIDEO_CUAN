@@ -5,16 +5,21 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from .. import retry
+from ..config import GEMINI_DEFAULT_MODEL
 from .base import DetectionConfig, LLMProvider, ProviderError, ProviderStatus
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-2.0-flash"
+DEFAULT_MODEL = GEMINI_DEFAULT_MODEL
+
+#: Per-request limit for one highlight window; a timeout is retried like a 503.
+LLM_TIMEOUT_S = 180
 
 SUGGESTED_MODELS = [
-    "gemini-2.0-flash",
-    "gemini-2.0-pro",
-    "gemini-1.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
 ]
 
 
@@ -22,8 +27,16 @@ class GeminiProvider(LLMProvider):
     name = "gemini"
     requires_key = True
 
-    def __init__(self, model: str = "", *, api_key: str | None = None, base_url: str | None = None):
+    def __init__(
+        self,
+        model: str = "",
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        fallback_model: str = "",
+    ):
         super().__init__(model or DEFAULT_MODEL, api_key=api_key, base_url=base_url)
+        self.fallback_model = fallback_model
 
     def _client(self):
         try:
@@ -39,7 +52,12 @@ class GeminiProvider(LLMProvider):
                 provider=self.name,
                 hint="Add one with `autoclip config set-secret gemini`.",
             )
-        return genai.Client(api_key=self.api_key)
+        from google.genai import types
+
+        # Without a timeout a stalled connection waits forever and the job looks frozen.
+        return genai.Client(
+            api_key=self.api_key, http_options=types.HttpOptions(timeout=LLM_TIMEOUT_S * 1000)
+        )
 
     async def _complete(self, system: str, user: str, config: DetectionConfig) -> str:
         from google.genai import types
@@ -50,18 +68,25 @@ class GeminiProvider(LLMProvider):
             temperature=config.temperature,
             # Gemini enforces JSON natively, which removes most parse failures.
             response_mime_type="application/json",
-            max_output_tokens=8192,
+            # Gemini 3.x models think before answering and that counts against
+            # this limit; 8192 could leave an empty reply on a long window.
+            max_output_tokens=32768,
         )
 
         try:
             # The SDK's async surface has moved between releases; running the
             # sync call in a thread works across all of them and keeps the event
             # loop free.
+            # Retries overload/rate-limit errors with backoff, then the fallback model.
             response = await asyncio.to_thread(
-                client.models.generate_content,
-                model=self.model,
-                contents=user,
-                config=request_config,
+                retry.call_with_fallback,
+                lambda model: (
+                    lambda: client.models.generate_content(
+                        model=model, contents=user, config=request_config
+                    )
+                ),
+                [self.model, self.fallback_model],
+                label="Gemini",
             )
         except Exception as exc:
             raise _translate(exc, self.name, self.model) from exc
@@ -71,7 +96,10 @@ class GeminiProvider(LLMProvider):
     async def health_check(self) -> ProviderStatus:
         if not self.api_key:
             return ProviderStatus(
-                name=self.name, available=False, detail="No API key set", models=SUGGESTED_MODELS
+                name=self.name,
+                available=False,
+                detail="API key belum diisi",
+                models=SUGGESTED_MODELS,
             )
         try:
             client = self._client()

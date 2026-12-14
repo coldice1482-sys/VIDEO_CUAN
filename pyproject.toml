@@ -39,6 +39,9 @@ dependencies = [
   "yt-dlp>=2026.1.1",
   # Transcription
   "faster-whisper>=1.1",
+  # PyAV 19 removed av.open(metadata_errors=...), which faster-whisper 1.2.1 still
+  # passes, so every transcription fails with a TypeError.
+  "av>=11,<19",
   # Reframe
   "mediapipe>=0.10.14",
   # No [opencv] extra: scenedetect 0.7 dropped it and now depends on

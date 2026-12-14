@@ -226,13 +226,25 @@ class PipelineRunner:
             return transcript
 
         self._emit(stage, 0.0, "Transcribing")
-        transcript = transcribe.transcribe(
+        from ..cuan import cloud_asr
+
+        transcript = cloud_asr.transcribe(
             audio,
-            self.settings.whisper,
+            self.settings,
             duration_s=self.source.duration_s,
             on_progress=self._stage_progress(stage),
             cancelled=self._is_cancelled,
         )
+
+        duration = self.source.duration_s or 0
+        log.info("Transcript: %d words over %.0fs of audio.", len(transcript.words), duration)
+        if duration > 60 and len(transcript.words) < duration * 0.5:
+            log.warning(
+                "Transcript looks too short (%d words for %.0fs). Highlights may come back "
+                "empty; check the audio, or delete the job and transcribe again.",
+                len(transcript.words),
+                duration,
+            )
 
         if self.settings.whisper.diarization:
             from ..config import HF_TOKEN_KEY, get_secret

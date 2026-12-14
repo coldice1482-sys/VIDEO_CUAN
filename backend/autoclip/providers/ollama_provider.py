@@ -99,7 +99,7 @@ class OllamaProvider(LLMProvider):
             return ProviderStatus(
                 name=self.name,
                 available=False,
-                detail=f"Not running at {self.url}",
+                detail=f"Tidak berjalan di {self.url}",
             )
         except Exception as exc:
             return ProviderStatus(name=self.name, available=False, detail=str(exc)[:200])

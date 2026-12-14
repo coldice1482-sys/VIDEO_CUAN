@@ -78,6 +78,12 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router)
 
+    from .cuan.api import page_router
+    from .cuan.api import router as cuan_router
+
+    app.include_router(cuan_router)
+    app.include_router(page_router)
+
     @app.get("/api/health")
     async def health() -> dict:
         status = queue.status()
